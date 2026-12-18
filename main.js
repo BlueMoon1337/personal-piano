@@ -5,6 +5,14 @@ const path = require('path');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setName('Piano');
 
+// Opening the app again just brings the existing window forward.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
 let win;
 const send = (cmd) => win && win.webContents.send('cmd', cmd);
 
@@ -37,6 +45,7 @@ function createWindow() {
 function buildMenu() {
   const template = [
     { role: 'appMenu' },
+    { role: 'editMenu' },
     {
       label: 'Play',
       submenu: [

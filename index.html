@@ -116,14 +116,24 @@ UP.forEach((c,i)=>{CODE[c]=i;CHAR[i]=UPCH[i]});
 
 /* ---------- settings ---------- */
 const store={get(k,d){try{const v=localStorage.getItem('piano.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('piano.'+k,JSON.stringify(v))}catch{}}};
-const S=Object.assign({inst:'piano',vol:0.8,rev:0.22,vel:96,oct:4,trans:0,range:innerWidth<800?37:61,labels:'keys',bpm:90,beats:4},store.get('settings',{}));
+const DEF={inst:'piano',vol:0.8,rev:0.22,vel:96,oct:4,trans:0,range:innerWidth<800?37:61,labels:'keys',bpm:90,beats:4};
+const S=Object.assign({},DEF);
+{const saved=store.get('settings',{}),num=(k,lo,hi)=>{const v=+saved[k];if(Number.isFinite(v))S[k]=clamp(v,lo,hi)};
+  if(saved&&typeof saved==='object'){
+    if(['piano','bright','epiano','organ','pad','strings'].includes(saved.inst))S.inst=saved.inst;
+    if(['keys','notes','c','none'].includes(saved.labels))S.labels=saved.labels;
+    if([25,37,49,61,76,88].includes(+saved.range))S.range=+saved.range;
+    if([1,2,3,4,6].includes(+saved.beats))S.beats=+saved.beats;
+    num('vol',0,1);num('rev',0,1);num('vel',20,127);num('bpm',30,260);
+    num('oct',1,7);S.oct=Math.round(S.oct);num('trans',-6,6);S.trans=Math.round(S.trans);
+  }}
 const save=()=>store.set('settings',S);
 const base=()=>12*(S.oct+1);
 
 /* ---------- audio engine ---------- */
 let ac,out,bus,wet,noise;
 function audio(){
-  if(ac){if(ac.state!=='running')ac.resume();return ac}
+  if(ac){if(ac.state!=='running')ac.resume().catch(()=>{});return ac}
   ac=new AudioContext({latencyHint:'interactive'});
   const comp=ac.createDynamicsCompressor();
   comp.threshold.value=-12;comp.knee.value=8;comp.ratio.value=4;comp.attack.value=0.002;comp.release.value=0.2;
@@ -221,7 +231,7 @@ function startVoice(m,vel){
   if(v.end!==Infinity)v.src.forEach(s=>s.stop(v.end));
   v.src[0].onended=()=>{v.out.disconnect();if(voices.get(m)===v)voices.delete(m)};
   voices.set(m,v);
-  if(voices.size>72){const [k,o]=voices.entries().next().value;voices.delete(k);stopVoice(o,t,0.03)}
+  while(voices.size>48){const [k,o]=voices.entries().next().value;voices.delete(k);stopVoice(o,t,0.04)}
 }
 function stopVoice(v,t,rel){
   const g=v.out.gain;
@@ -241,7 +251,7 @@ function press(m,vel,src){
   let h=holds.get(m);if(!h)holds.set(m,h=new Set());
   if(h.has(src))return m;
   const first=!h.size;h.add(src);
-  if(first){sustained.delete(m);startVoice(m,clamp(Math.round(vel),1,127));light(m,true);rec(1,m,vel)}
+  if(first){sustained.delete(m);startVoice(m,clamp(Math.round(vel),1,127));light(m,true);rec(1,m,clamp(Math.round(vel),1,127))}
   return m;
 }
 function lift(m,src){
@@ -278,14 +288,19 @@ function labels(){
   for(const m in keyEl){
     const off=m-b,ch=S.labels==='keys'?CHAR[off]:null;
     const name=S.labels==='notes'?nn(+m):(S.labels!=='none'&&m%12===0)?nn(+m):'';
-    keyEl[m].innerHTML=(ch?`<i>${ch}</i>`:'')+(name?`<em>${name}</em>`:'');
+    const el=keyEl[m];el.textContent='';
+    if(ch)el.appendChild(document.createElement('i')).textContent=ch;
+    if(name)el.appendChild(document.createElement('em')).textContent=name;
   }
   $('octV').textContent='C'+S.oct;$('sOct').textContent='C'+S.oct+(S.trans?` (${S.trans>0?'+':''}${S.trans})`:'');
 }
 function scrollToMapped(){
-  const el=keyEl[base()-12+S.trans]||keyEl[base()+S.trans];if(!el)return;
-  const wrap=$('kbwrap');const r=el.getBoundingClientRect(),wr=wrap.getBoundingClientRect();
-  if(r.left<wr.left||r.left+wr.width*0.5>wr.right)wrap.scrollLeft+=r.left-wr.left-24;
+  const wrap=$('kbwrap');if(wrap.scrollWidth<=wrap.clientWidth)return;
+  const b=base()+S.trans,ks=Object.keys(keyEl).map(Number);
+  const lo=keyEl[clamp(b-12,Math.min(...ks),Math.max(...ks))],hi=keyEl[clamp(b+19,Math.min(...ks),Math.max(...ks))];
+  const wr=wrap.getBoundingClientRect(),l=lo.getBoundingClientRect().left,r=hi.getBoundingClientRect().right;
+  if(l>=wr.left&&r<=wr.right)return;
+  wrap.scrollLeft+=r-l+48<=wr.width?(l<wr.left?l-wr.left-24:r-wr.right+24):l-wr.left-24;
 }
 let scrQ=false;
 function light(m,on){keyEl[m]?.classList.toggle('on',on);if(!scrQ){scrQ=true;requestAnimationFrame(screen)}}
@@ -332,6 +347,8 @@ kb.addEventListener('contextmenu',e=>e.preventDefault());
 const down=new Map();
 addEventListener('keydown',e=>{
   const t=e.target,inField=t.matches?.('input[type=number]');
+  if(dialogOpen()){if(e.code==='Escape')closeDialog();return}
+  if(e.key==='Meta'){releaseKeys(true);return}
   if(e.metaKey||e.ctrlKey){
     if(window.pianoApp)return;
     const k=e.key.toLowerCase();
@@ -350,10 +367,12 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>{
   if(e.code==='Space'){e.preventDefault();sus.key=false;syncSus();return}
+  if(e.key==='Meta'){releaseKeys(true);return}
   const m=down.get(e.code);if(m!=null){down.delete(e.code);lift(m,'k'+e.code)}
 });
-function releaseKeys(){for(const [c,m] of down)lift(m,'k'+c);down.clear();sus.key=false;syncSus()}
-addEventListener('blur',releaseKeys);
+function releaseKeys(keepSus){for(const [c,m] of down)lift(m,'k'+c);down.clear();if(!keepSus){sus.key=false;syncSus()}}
+addEventListener('blur',()=>releaseKeys());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseKeys()});
 function panic(){releaseKeys();for(const [m,h] of holds)for(const s of [...h])lift(m,s);sus.latch=false;syncSus();allOff()}
 function setOct(o){S.oct=clamp(o,1,7);save();labels();scrollToMapped()}
 
@@ -380,6 +399,7 @@ function toggleMet(){
   $('met').setAttribute('aria-pressed',true);
 }
 function tickMet(){
+  if(met.next<ac.currentTime)met.next=ac.currentTime+0.03;
   while(met.next<ac.currentTime+0.12){
     const acc=S.beats>1&&met.beat%S.beats===0,t=met.next;
     const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=acc?1760:1100;
@@ -390,10 +410,12 @@ function tickMet(){
 }
 
 /* ---------- recorder ---------- */
-let takes=store.get('takes',[]),recording=null,timers=[],playing=false;
+const okTake=t=>t&&typeof t.name==='string'&&Number.isFinite(t.dur)&&Array.isArray(t.ev)&&t.ev.every(e=>Array.isArray(e)&&e.length===4&&e.every(Number.isFinite));
+let takes=(a=>Array.isArray(a)?a.filter(okTake):[])(store.get('takes',[])),recording=null,timers=[],playing=false;
 function rec(ty,m,v){if(recording)recording.ev.push([Math.round(performance.now()-recording.t0),ty,m,Math.round(v)|0])}
 function fillTakes(sel){
-  $('takes').innerHTML=takes.length?takes.map((t,i)=>`<option value="${i}">${t.name} · ${fmt(t.dur)}</option>`).join(''):'<option value="">No recordings</option>';
+  const ts=$('takes');ts.length=0;
+  if(takes.length)takes.forEach((t,i)=>ts.add(new Option(t.name+' · '+fmt(t.dur),i)));else ts.add(new Option('No recordings',''));
   if(sel!=null&&takes.length)$('takes').value=sel;
   ['play','exp','del'].forEach(id=>$(id).disabled=!takes.length);
 }
@@ -450,13 +472,18 @@ $('exp').onclick=()=>{
 };
 $('del').onclick=()=>{
   const take=takes[$('takes').value];if(!take)return;
-  $('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');$('cNo').focus();
+  releaseKeys();$('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');$('cNo').focus();
 };
-$('cNo').onclick=()=>$('confirm').classList.remove('show');
+const dialogOpen=()=>$('confirm').classList.contains('show');
+function closeDialog(){$('confirm').classList.remove('show')}
+$('cNo').onclick=closeDialog;
+$('confirm').addEventListener('pointerdown',e=>{if(e.target===$('confirm'))closeDialog()});
 $('cYes').onclick=()=>{
   if(playing)stopPlay();
-  takes.splice(+$('takes').value,1);store.set('takes',takes);fillTakes(0);$('confirm').classList.remove('show');
+  takes.splice(+$('takes').value,1);store.set('takes',takes);fillTakes(0);closeDialog();
 };
+
+addEventListener('pagehide',()=>{if(recording)toggleRec()});
 
 /* ---------- controls ---------- */
 const sel=$('trans');for(let i=-6;i<=6;i++)sel.add(new Option(i===0?'0':(i>0?'+':'')+i+'  ('+NAMES[(i+12)%12]+')',i));
@@ -479,13 +506,16 @@ $('octDn').onclick=()=>setOct(S.oct-1);$('octUp').onclick=()=>setOct(S.oct+1);
 $('sus').onclick=()=>{audio();sus.latch=!sus.latch;syncSus()};
 $('met').onclick=toggleMet;$('rec').onclick=toggleRec;$('play').onclick=togglePlay;
 document.addEventListener('pointerup',e=>{if(e.target.type==='range')e.target.blur()});
-document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resume()},true);
+document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resume().catch(()=>{})},true);
 
 /* menu commands from the Mac app shell */
 window.pianoApp?.onCommand?.(cmd=>({record:toggleRec,play:togglePlay,metronome:toggleMet,panic,octUp:()=>setOct(S.oct+1),octDown:()=>setOct(S.oct-1),sustain:()=>{sus.latch=!sus.latch;syncSus()}})[cmd]?.());
 if(window.pianoApp)document.body.classList.add('mac');else $('titlebar').style.display='none';
 
 apply();build();fillTakes(0);requestAnimationFrame(scrollToMapped);
+navigator.keyboard?.getLayoutMap?.().then(map=>{
+  [...LOW,...UP].forEach(c=>{const ch=map.get(c);if(ch&&ch.length===1)CHAR[CODE[c]]=ch.toUpperCase()});labels();
+}).catch(()=>{});
 }
 </script>
 </body>
