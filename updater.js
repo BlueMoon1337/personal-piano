@@ -7,6 +7,9 @@
 const { app, net } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
+// Electron's fs treats .asar files as folders, so it can't delete a folder holding
+// the downloaded app (its Resources/app.asar). The original fs can.
+const rawfs = require('original-fs').promises;
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
@@ -131,10 +134,15 @@ class Updater {
 
       const script = path.join(dir, 'swap.sh');
       await fsp.copyFile(path.join(__dirname, 'swap.sh'), script);
-      spawn('/bin/sh', [script, String(process.pid), bundle, fresh, dir], { detached: true, stdio: 'ignore' }).unref();
-      setTimeout(() => app.quit(), 300);
+      const child = spawn('/bin/sh', [script, String(process.pid), bundle, fresh, dir], { detached: true, stdio: 'ignore' });
+      child.on('error', (e) => {
+        rawfs.rm(dir, { recursive: true, force: true }).catch(() => {});
+        this.fail(`Couldn't start the installer: ${e.message}`);
+      });
+      child.on('spawn', () => setTimeout(() => app.quit(), 300));
+      child.unref();
     } catch (e) {
-      if (dir) fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+      if (dir) rawfs.rm(dir, { recursive: true, force: true }).catch(() => {});
       this.fail(e.message || 'The update failed. Please try again.');
     }
   }

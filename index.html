@@ -348,9 +348,11 @@ function press(m,vel,src){
   if(src!=='pb')m+=S.trans;
   if(m<21||m>108)return null;
   let h=holds.get(m);if(!h)holds.set(m,h=new Set());
-  if(h.has(src))return m;
+  const v=clamp(Math.round(vel),1,127);
+  // struck again by the same source without letting go (some MIDI keyboards and sequencers do this): play it again
+  if(h.has(src)){startVoice(m,v);rec(1,m,v);return m}
   const first=!h.size;h.add(src);
-  if(first){sustained.delete(m);startVoice(m,clamp(Math.round(vel),1,127));light(m,true);rec(1,m,clamp(Math.round(vel),1,127))}
+  if(first){sustained.delete(m);startVoice(m,v);light(m,true);rec(1,m,v)}
   return m;
 }
 function lift(m,src){
@@ -406,22 +408,38 @@ function light(m,on){keyEl[m]?.classList.toggle('on',on);if(!scrQ){scrQ=true;req
 
 /* ---------- chord readout ---------- */
 const CH=[['',[0,4,7]],['m',[0,3,7]],['7',[0,4,7,10]],['maj7',[0,4,7,11]],['m7',[0,3,7,10]],['sus4',[0,5,7]],['sus2',[0,2,7]],['add9',[0,2,4,7]],['m(add9)',[0,2,3,7]],['6',[0,4,7,9]],['m6',[0,3,7,9]],['9',[0,2,4,7,10]],['maj9',[0,2,4,7,11]],['m9',[0,2,3,7,10]],['7sus4',[0,5,7,10]],['dim',[0,3,6]],['dim7',[0,3,6,9]],['m7♭5',[0,3,6,10]],['aug',[0,4,8]],['m(maj7)',[0,3,7,11]],['5',[0,7]]];
-function chordName(ms){
+/* spelling: chords on D♭, E♭, A♭ and B♭ use flats, minor chords on C♯ and G♯ use sharps, and a
+   chord's other notes are spelled from its root (the third of E is G♯, the third of A♭ is C) */
+const LET='CDEFGAB',NAT=[0,2,4,5,7,9,11],DEG=[0,1,1,2,2,3,4,4,4,5,6,6];
+const ROOT={maj:['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'],min:['C','C♯','D','E♭','E','F','F♯','G','G♯','A','B♭','B']};
+function spell(root,pc,deg){
+  const r=LET.indexOf(root[0]),rpc=(NAT[r]+(root[1]==='♯')-(root[1]==='♭')+12)%12;
+  let l=(r+(deg??DEG[(pc-rpc+12)%12]))%7,d=(pc-NAT[l]+12)%12;if(d>6)d-=12;
+  if(Math.abs(d)>1){l=(l+Math.sign(d)+7)%7;d=(pc-NAT[l]+12)%12;if(d>6)d-=12} // no double sharps or flats
+  return LET[l]+(d>0?'♯'.repeat(d):'♭'.repeat(-d));
+}
+function chord(ms){
+  // the chord's name, and how to write each of its notes
   const s=[...new Set(ms.map(m=>m%12))],bass=ms[0]%12;
-  if(s.length===1)return ms.length===1?nn(ms[0]):NAMES[bass];
+  if(s.length===1)return {name:ms.length===1?nn(ms[0]):NAMES[bass],spell:nn};
   for(const r of [bass,...s])for(const [suf,iv] of CH){
-    if(iv.length!==s.length)continue;
-    if(iv.every(i=>s.includes((r+i)%12)))return NAMES[r]+suf+(r!==bass?'/'+NAMES[bass]:'');
+    if(iv.length!==s.length||!iv.every(i=>s.includes((r+i)%12)))continue;
+    const root=ROOT[/^m(?!aj)|^dim/.test(suf)?'min':'maj'][r];
+    // the top note of a diminished seventh is a seventh (G♯dim7 has F, not E♯)
+    const sp=pc=>spell(root,pc,suf==='dim7'&&(pc-r+12)%12===9?6:undefined);
+    return {name:root+suf+(r!==bass?'/'+sp(bass):''),
+      spell:m=>{const n=sp(m%12);return n+(Math.floor(m/12)-1+(n[0]==='B'&&m%12===0?-1:n[0]==='C'&&m%12===11?1:0))}};
   }
-  return s.length===2?['','m2','M2','m3','M3','P4','tritone','P5','m6','M6','m7','M7'][(ms[ms.length-1]-ms[0])%12]||'octave':'—';
+  return {name:s.length===2?['','m2','M2','m3','M3','P4','tritone','P5','m6','M6','m7','M7'][(ms[ms.length-1]-ms[0])%12]||'octave':'—',spell:nn};
 }
 function screen(){
   scrQ=false;
   const ms=[...holds].filter(([,h])=>h.size).map(([m])=>m).sort((a,b)=>a-b);
   if(!ms.length){$('screen').classList.add('dim');return}
   $('screen').classList.remove('dim');
-  $('chord').textContent=chordName(ms);
-  $('notes').textContent=ms.map(nn).join('  ');
+  const c=chord(ms);
+  $('chord').textContent=c.name;
+  $('notes').textContent=ms.map(c.spell).join('  ');
 }
 
 /* ---------- mouse & touch ---------- */
@@ -658,11 +676,13 @@ if(window.pianoApp)document.body.classList.add('mac');else $('titlebar').style.d
 
 /* on short windows the controls scroll; fade their bottom edge while there's more below */
 {const top=document.querySelector('.top'),cue=()=>top.classList.toggle('more',top.scrollTop+top.clientHeight<top.scrollHeight-4);
-  top.addEventListener('scroll',cue,{passive:true});new ResizeObserver(cue).observe(top)}
+  top.addEventListener('scroll',cue,{passive:true});const ro=new ResizeObserver(cue);[top,...top.children].forEach(e=>ro.observe(e))}
 apply();if(S.inst==='salamander')loadSamples();build();fillTakes(0);requestAnimationFrame(scrollToMapped);
-navigator.keyboard?.getLayoutMap?.().then(map=>{
+// label the keys for the keyboard layout in use; read it again when the window comes back, in case it changed
+const readLayout=()=>navigator.keyboard?.getLayoutMap?.().then(map=>{
   [...LOW,...UP].forEach(c=>{const ch=map.get(c);if(ch&&ch.length===1)CHAR[CODE[c]]=ch.toUpperCase()});labels();
 }).catch(()=>{});
+readLayout();addEventListener('focus',readLayout);
 }
 </script>
 </body>
