@@ -10,6 +10,9 @@ on:
       - index.html
       - main.js
       - preload.js
+      - updater.js
+      - swap.sh
+      - samples/**
       - package.json
       - package-lock.json
       - build/**

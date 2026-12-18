@@ -15,6 +15,7 @@ const REPO = 'BlueMoon1337/personal-piano';
 const BUNDLE_ID = 'local.personal.piano';
 const ASSET = process.arch === 'arm64' ? 'Piano-mac-apple-silicon.zip' : 'Piano-mac-intel.zip';
 const BUSY = ['checking', 'downloading', 'installing'];
+const STALL_MS = 30000; // give up on a check or download that gets no data for this long
 
 function localBuild() {
   try {
@@ -72,6 +73,7 @@ class Updater {
       const res = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Piano-app' },
         cache: 'no-store',
+        signal: AbortSignal.timeout(STALL_MS),
       });
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
       const rel = await res.json();
@@ -136,22 +138,46 @@ class Updater {
   }
 
   async download(url, file, size, build) {
-    const res = await net.fetch(url, { headers: { 'User-Agent': 'Piano-app' } });
-    if (!res.ok || !res.body) throw new Error(`Download failed (GitHub answered ${res.status}).`);
-    const total = size || +res.headers.get('content-length') || 0;
+    // A stalled connection is aborted, so the update can't hang on "Downloading" forever.
+    const ctl = new AbortController();
+    let stall;
+    const watch = () => { clearTimeout(stall); stall = setTimeout(() => ctl.abort(), STALL_MS); };
+    watch();
     const outStream = fs.createWriteStream(file);
-    const done = new Promise((resolve, reject) => { outStream.on('finish', resolve); outStream.on('error', reject); });
+    let failed = null;
+    const done = new Promise((resolve, reject) => {
+      outStream.on('finish', resolve);
+      outStream.on('error', (e) => { failed = e; ctl.abort(); reject(e); });
+    });
+    done.catch(() => {}); // handled below; this only stops an "unhandled rejection"
     let got = 0, last = -1;
-    this.set({ status: 'downloading', build, progress: 0 });
-    for await (const chunk of res.body) {
-      got += chunk.length;
-      if (!outStream.write(chunk)) await new Promise((r) => outStream.once('drain', r));
-      const pct = total ? Math.floor((got / total) * 100) : 0;
-      if (pct !== last) { last = pct; this.set({ status: 'downloading', build, progress: pct }); }
+    try {
+      const res = await net.fetch(url, { headers: { 'User-Agent': 'Piano-app' }, signal: ctl.signal });
+      if (!res.ok || !res.body) throw new Error(`Download failed (GitHub answered ${res.status}).`);
+      const total = size || +res.headers.get('content-length') || 0;
+      this.set({ status: 'downloading', build, progress: 0 });
+      for await (const chunk of res.body) {
+        watch();
+        got += chunk.length;
+        if (!outStream.write(chunk)) {
+          await new Promise((r) => { outStream.once('drain', r); outStream.once('error', r); });
+        }
+        if (failed) break;
+        const pct = total ? Math.floor((got / total) * 100) : 0;
+        if (pct !== last) { last = pct; this.set({ status: 'downloading', build, progress: pct }); }
+      }
+      if (total && got !== total && !failed) throw new Error('The download was interrupted. Please try again.');
+    } catch (e) {
+      outStream.destroy();
+      if (failed) throw new Error(`Couldn't save the download: ${failed.message}`);
+      if (ctl.signal.aborted) throw new Error('The download stopped responding. Please try again.');
+      throw e;
+    } finally {
+      clearTimeout(stall);
     }
+    if (failed) throw new Error(`Couldn't save the download: ${failed.message}`);
     outStream.end();
     await done;
-    if (total && got !== total) throw new Error('The download was interrupted. Please try again.');
   }
 }
 

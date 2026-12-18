@@ -281,7 +281,6 @@ function pianoVoice(v,f,a,t,bright){
   v.end=t+tau*6;v.rel=f>1300?Infinity:0.07+0.12*(110/f)**0.3;
 }
 
-/* sampled piano: loaded and decoded only when chosen */
 /* sampled piano: 6 velocity layers, loaded one by one only when chosen */
 const SAMPLES={state:'none',layers:{},done:0};
 function pickSample(m,want){
@@ -292,7 +291,7 @@ function pickSample(m,want){
   return best&&Math.abs(best.m-m)<=2?{smp:best,layer}:null;
 }
 function loadSamples(){
-  if(SAMPLES.state!=='none')return;
+  if(SAMPLES.state==='loading'||SAMPLES.state==='ready')return;
   SAMPLES.state='loading';soundLabel();
   // decode at 32 kHz to keep memory down: the source audio holds nothing above that
   const dec=new OfflineAudioContext(2,32000,32000);
@@ -301,7 +300,7 @@ function loadSamples(){
     const L=order[SAMPLES.done];
     if(L==null){SAMPLES.state='ready';soundLabel();return}
     const sc=document.createElement('script');sc.src=`samples/c5-layer${L}.js`;
-    sc.onerror=()=>{SAMPLES.state='none';soundLabel('couldn’t load samples')};
+    sc.onerror=()=>{sc.remove();SAMPLES.state='failed';soundLabel()};
     sc.onload=async()=>{
       try{
         const raw=window.C5_LAYERS[L];delete window.C5_LAYERS[L];
@@ -310,7 +309,8 @@ function loadSamples(){
           return {m:+m,buf:await dec.decodeAudioData(u.buffer),ls,le,decay};
         }));
         SAMPLES.done++;soundLabel();next();
-      }catch{SAMPLES.state='none';soundLabel('couldn’t load samples')}
+      }catch{SAMPLES.state='failed';soundLabel()}
+      sc.remove();
     };
     document.head.appendChild(sc);
   };
@@ -321,7 +321,7 @@ const voices=new Map();
 function startVoice(m,vel){
   audio();const t=ac.currentTime+0.003;
   const old=voices.get(m);if(old){voices.delete(m);stopVoice(old,t,0.015)}
-  const v={m,src:[],out:ac.createGain()};
+  const v={m,t0:t,src:[],out:ac.createGain()};
   v.out.connect(bus);
   INST[S.inst](v,hz(m),vel/127,t);
   if(v.end!==Infinity)v.src.forEach(s=>s.stop(v.end));
@@ -330,7 +330,8 @@ function startVoice(m,vel){
   while(voices.size>48){const [k,o]=voices.entries().next().value;voices.delete(k);stopVoice(o,t,0.04)}
 }
 function stopVoice(v,t,rel){
-  const g=v.out.gain;
+  // never earlier than the note's start, or its starting level would be cancelled
+  t=Math.max(t,v.t0+0.002);const g=v.out.gain;
   if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);else{g.cancelScheduledValues(t);g.setValueAtTime(g.value,t)}
   g.setTargetAtTime(0,t,rel);
   v.src.forEach(s=>{try{s.stop(t+rel*8+0.05)}catch{}});
@@ -554,7 +555,7 @@ function midiFile(take){
   const vlq=n=>{const a=[n&127];while(n>>=7)a.unshift((n&127)|128);return a};
   const trk=[0,0xFF,0x51,3,0x07,0xA1,0x20];let last=0;
   for(const [t,ty,m,v] of take.ev){
-    const tick=Math.round(t*0.96);trk.push(...vlq(tick-last));last=tick;
+    const tick=Math.round(t*0.96);trk.push(...vlq(Math.max(0,tick-last)));last=Math.max(last,tick);
     if(ty===1)trk.push(0x90,m,clamp(v,1,127));else if(ty===0)trk.push(0x80,m,64);else trk.push(0xB0,64,m?127:0);
   }
   trk.push(0,0xFF,0x2F,0);
@@ -566,17 +567,19 @@ $('exp').onclick=()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([midiFile(take)],{type:'audio/midi'}));
   a.download='Piano '+take.name.replace(/[^\w ]+/g,'-')+'.mid';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 };
+let toDelete=null;
 $('del').onclick=()=>{
   const take=takes[$('takes').value];if(!take)return;
-  releaseKeys();$('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');$('cNo').focus();
+  toDelete=take;releaseKeys();$('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');$('cNo').focus();
 };
 const dialogOpen=()=>$('confirm').classList.contains('show');
-function closeDialog(){$('confirm').classList.remove('show')}
+function closeDialog(){$('confirm').classList.remove('show');toDelete=null}
 $('cNo').onclick=closeDialog;
 $('confirm').addEventListener('pointerdown',e=>{if(e.target===$('confirm'))closeDialog()});
 $('cYes').onclick=()=>{
+  const i=takes.indexOf(toDelete);closeDialog();if(i<0)return;
   if(playing)stopPlay();
-  takes.splice(+$('takes').value,1);store.set('takes',takes);fillTakes(0);closeDialog();
+  takes.splice(i,1);store.set('takes',takes);fillTakes(0);
 };
 
 addEventListener('pagehide',()=>{if(recording)toggleRec()});
@@ -589,12 +592,12 @@ function apply(){
   $('labels').value=S.labels;$('bpm').value=S.bpm;$('beats').value=S.beats;$('trans').value=S.trans;
   soundLabel();
 }
-function soundLabel(note){
-  $('sSound').textContent=SOUND[S.inst]+(note?` (${note})`:S.inst==='salamander'&&SAMPLES.state==='loading'?` (loading ${SAMPLES.done}/6…)`:'');
-  $('credit').hidden=S.inst!=='salamander';
-  if(S.inst==='salamander')loadSamples();
+function soundLabel(){
+  const sam=S.inst==='salamander',st=SAMPLES.state;
+  $('sSound').textContent=SOUND[S.inst]+(!sam?'':st==='loading'?` (loading ${SAMPLES.done}/6…)`:st==='failed'?' (couldn’t load all samples)':'');
+  $('credit').hidden=!sam;
 }
-$('inst').onchange=e=>{S.inst=e.target.value;soundLabel();save();e.target.blur()};
+$('inst').onchange=e=>{S.inst=e.target.value;if(S.inst==='salamander')loadSamples();soundLabel();save();e.target.blur()};
 $('vol').oninput=e=>{S.vol=+e.target.value;if(out)out.gain.setTargetAtTime(S.vol,ac.currentTime,0.02);save()};
 $('rev').oninput=e=>{S.rev=+e.target.value;if(wet)wet.gain.setTargetAtTime(S.rev*0.9,ac.currentTime,0.02);save()};
 $('vel').oninput=e=>{S.vel=+e.target.value;save()};
@@ -636,7 +639,7 @@ function showUpdate(st){
 window.pianoApp?.onUpdate?.(showUpdate);
 if(window.pianoApp)document.body.classList.add('mac');else $('titlebar').style.display='none';
 
-apply();build();fillTakes(0);requestAnimationFrame(scrollToMapped);
+apply();if(S.inst==='salamander')loadSamples();build();fillTakes(0);requestAnimationFrame(scrollToMapped);
 navigator.keyboard?.getLayoutMap?.().then(map=>{
   [...LOW,...UP].forEach(c=>{const ch=map.get(c);if(ch&&ch.length===1)CHAR[CODE[c]]=ch.toUpperCase()});labels();
 }).catch(()=>{});

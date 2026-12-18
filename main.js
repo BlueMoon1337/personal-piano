@@ -7,7 +7,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setName('Piano');
 
 // Opening the app again just brings the existing window forward.
-if (!app.requestSingleInstanceLock()) app.quit();
+// app.exit, not app.quit: quit would still let this copy open a window first.
+if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
