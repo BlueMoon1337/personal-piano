@@ -7,7 +7,7 @@
   </defs>
   <g clip-path="url(#sq)">
     <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-    <rect x="100" y="352" width="824" height="22" fill="#c8102e"/>
+    <rect x="100" y="352" width="824" height="22" fill="#db2777"/>
     <g id="keys">
       <rect x="104" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
       <rect x="268" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
@@ -19,7 +19,7 @@
     <rect x="384" y="374" width="104" height="330" rx="12" fill="url(#bk)"/>
     <rect x="696" y="374" width="104" height="330" rx="12" fill="url(#bk)"/>
     <rect x="100" y="100" width="824" height="252" fill="url(#bg)"/>
-    <circle cx="512" cy="228" r="9" fill="#c8102e" opacity=".0"/>
+    <circle cx="512" cy="228" r="9" fill="#db2777" opacity=".0"/>
   </g>
   <rect x="100.5" y="100.5" width="823" height="823" rx="185" fill="none" stroke="#000" stroke-opacity=".35"/>
 </svg>
