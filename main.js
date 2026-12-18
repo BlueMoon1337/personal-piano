@@ -1,5 +1,6 @@
-const { app, BrowserWindow, Menu, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, session, shell, ipcMain } = require('electron');
 const path = require('path');
+const { Updater } = require('./updater');
 
 // Let a MIDI keyboard make sound right after launch, before any click.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -14,7 +15,9 @@ app.on('second-instance', () => {
 });
 
 let win;
+let updater;
 const send = (cmd) => win && win.webContents.send('cmd', cmd);
+const sendUpdate = (state) => win && win.webContents.send('update', state);
 
 function createWindow() {
   win = new BrowserWindow({
@@ -33,6 +36,7 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.webContents.on('did-finish-load', () => updater && updater.resend());
   // Never navigate away from the piano; open any outside link in the browser.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -44,7 +48,29 @@ function createWindow() {
 
 function buildMenu() {
   const template = [
-    { role: 'appMenu' },
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { label: 'Check for Updates…', enabled: app.isPackaged, click: () => updater.check(true) },
+        {
+          label: 'Check for Updates Automatically',
+          type: 'checkbox',
+          enabled: app.isPackaged,
+          checked: updater.auto,
+          click: (item) => (updater.auto = item.checked),
+        },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
     { role: 'editMenu' },
     {
       label: 'Play',
@@ -80,8 +106,22 @@ app.whenReady().then(() => {
   const ok = (p) => p === 'midi' || p === 'midiSysex';
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ok(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => ok(perm));
+  updater = new Updater(sendUpdate);
+  app.setAboutPanelOptions({
+    applicationName: 'Piano',
+    applicationVersion: app.getVersion(),
+    version: updater.build ? `build ${updater.build}` : 'development build',
+  });
+  ipcMain.on('update-action', (e, action) => {
+    if (!win || e.sender !== win.webContents) return;
+    if (action === 'install') updater.install();
+    else if (action === 'later') updater.dismiss();
+    else if (action === 'check') updater.check(true);
+    else if (action === 'notes' && updater.release) shell.openExternal(updater.release.url);
+  });
   buildMenu();
   createWindow();
+  if (app.isPackaged) updater.start();
   app.on('activate', () => {
     if (!win) createWindow();
   });

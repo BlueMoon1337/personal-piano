@@ -51,6 +51,16 @@ kbd{font:inherit;font-size:12px;color:var(--txt);background:var(--ctl);border:1p
 .overlay div{background:var(--lac);border:1px solid var(--line);border-radius:12px;padding:20px 24px;max-width:340px}
 .overlay p{margin:0 0 14px}
 body.mac .drag{height:38px}
+.upd{position:fixed;top:44px;right:18px;z-index:8;width:min(400px,calc(100% - 36px));background:var(--lac);border:1px solid var(--line);border-left:4px solid var(--felt);border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.upd[hidden]{display:none}
+.upd b{display:block;font-size:15px}
+.upd p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.upd .row{margin-top:10px;flex-wrap:wrap}
+.upd .row:empty{display:none}
+.bar{height:6px;border-radius:3px;background:var(--ctl);margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--felt);transition:width .2s}
+.bar[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 @media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
@@ -96,6 +106,7 @@ body.mac .drag{height:38px}
   <span>Hold <kbd>Space</kbd> sustain</span>
   <span><kbd>⌘</kbd><kbd>R</kbd> record · <kbd>⌘</kbd><kbd>P</kbd> play · <kbd>⌘</kbd><kbd>K</kbd> click</span>
 </div>
+<div class="upd" id="upd" role="status" aria-live="polite" hidden><b id="updT"></b><p id="updP"></p><div class="bar" id="updBar" hidden><i id="updI"></i></div><div class="row" id="updBtns"></div></div>
 <div class="overlay" id="confirm"><div><p id="confirmMsg"></p><div class="row"><button id="cYes" aria-pressed="true">Delete</button><button id="cNo">Cancel</button></div></div></div>
 
 <script>
@@ -510,6 +521,29 @@ document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resu
 
 /* menu commands from the Mac app shell */
 window.pianoApp?.onCommand?.(cmd=>({record:toggleRec,play:togglePlay,metronome:toggleMet,panic,octUp:()=>setOct(S.oct+1),octDown:()=>setOct(S.oct-1),sustain:()=>{sus.latch=!sus.latch;syncSus()}})[cmd]?.());
+/* update banner (Mac app only) */
+let updTimer;
+function showUpdate(st){
+  clearTimeout(updTimer);
+  const box=$('upd'),btns=$('updBtns');
+  if(st.status==='idle'){box.hidden=true;return}
+  const T={checking:['Checking for updates…',''],
+    current:['Piano is up to date',st.build?`You have build ${st.build}, the latest.`:'This is a development copy.'],
+    available:[`Update available: build ${st.build}`,st.notes||'A new version of Piano is ready to install.'],
+    downloading:[`Downloading build ${st.build}… ${st.progress|0}%`,'You can keep playing while it downloads.'],
+    installing:['Installing update…','Piano will restart in a moment.'],
+    error:['Update failed',st.message||'']}[st.status]||['',''];
+  $('updT').textContent=T[0];$('updP').textContent=T[1];$('updP').hidden=!T[1];
+  $('updBar').hidden=st.status!=='downloading';$('updI').style.width=(st.progress|0)+'%';
+  btns.textContent='';
+  const btn=(label,action,main)=>{const b=document.createElement('button');b.textContent=label;if(main)b.setAttribute('aria-pressed','true');
+    b.onclick=()=>{b.blur();if(action==='close')box.hidden=true;else window.pianoApp.update(action)};btns.appendChild(b)};
+  if(st.status==='available'){btn('Update & Restart','install',1);btn("What's new",'notes');btn('Later','later')}
+  else if(st.status==='error'){btn('Try again','check');btn('Close','close')}
+  box.hidden=false;
+  if(st.status==='current')updTimer=setTimeout(()=>{box.hidden=true},5000);
+}
+window.pianoApp?.onUpdate?.(showUpdate);
 if(window.pianoApp)document.body.classList.add('mac');else $('titlebar').style.display='none';
 
 apply();build();fillTakes(0);requestAnimationFrame(scrollToMapped);

@@ -35,6 +35,14 @@ Download the latest build from the repository's **Releases** page (right-hand si
 3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Piano.
 4. Confirm with **Open Anyway** (and your password if asked). After this first time it opens normally.
 
+## Updates
+
+Piano checks GitHub for a newer build when it starts and every few hours (turn this off under
+**Piano → Check for Updates Automatically**). When one is available a banner offers **Update & Restart**:
+Piano downloads the right version for your Mac, checks its SHA-256 checksum and code signature, swaps it in
+and reopens. If anything fails, your current version is left as it was. You can also check any time with
+**Piano → Check for Updates…**. Updates installed this way don't need **Open Anyway** again.
+
 Builds are made automatically on a Mac by GitHub Actions (`.github/workflows/build-mac.yml`) whenever the app's code changes on `main`.
 You can also start one by hand: **Actions → Build Mac app → Run workflow**.
 
