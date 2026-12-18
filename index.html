@@ -77,6 +77,7 @@ body.mac .drag{height:38px}
       <label class="grp"><span>Sound</span>
         <select id="inst">
           <option value="piano">Grand piano</option>
+          <option value="mellow">Mellow grand</option>
           <option value="bright">Bright piano</option>
           <option value="epiano">Electric piano</option>
           <option value="organ">Organ</option>
@@ -131,7 +132,7 @@ const DEF={inst:'piano',vol:0.8,rev:0.22,vel:96,oct:4,trans:0,range:innerWidth<8
 const S=Object.assign({},DEF);
 {const saved=store.get('settings',{}),num=(k,lo,hi)=>{const v=+saved[k];if(Number.isFinite(v))S[k]=clamp(v,lo,hi)};
   if(saved&&typeof saved==='object'){
-    if(['piano','bright','epiano','organ','pad','strings'].includes(saved.inst))S.inst=saved.inst;
+    if(['piano','mellow','bright','epiano','organ','pad','strings'].includes(saved.inst))S.inst=saved.inst;
     if(['keys','notes','c','none'].includes(saved.labels))S.labels=saved.labels;
     if([25,37,49,61,76,88].includes(+saved.range))S.range=+saved.range;
     if([1,2,3,4,6].includes(+saved.beats))S.beats=+saved.beats;
@@ -165,12 +166,38 @@ function impulse(sec){
   return b;
 }
 const hz=m=>440*2**((m-69)/12);
+const MELLOW={db:[0,-12.9,-20,-25.6,-38.7,-59.4,-61.9,-59.8,-63.4,-52.3],level:0.2,tau:6,fast:0.36,floor:0.022,hk:0.004,hp:3.2,attack:0.017,velTilt:4,panSpan:60,width:0.8,thump:0.12,rel:0.045};
 function osc(v,type,f,dest,t){const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(dest);o.start(t);v.src.push(o);return o}
 function gain(v,val,dest){const g=ac.createGain();g.gain.value=val;g.connect(dest);return g}
 
 const INST={
   piano:(v,f,a,t)=>pianoVoice(v,f,a,t,0),
   bright:(v,f,a,t)=>pianoVoice(v,f,a,t,1),
+  mellow(v,f,a,t){
+    // Matched to a reference recording: round tone with few overtones, a soft
+    // hammer, a quick early decay, firm dampers, and panned by pitch.
+    const P=window.__mellow||MELLOW,m=12*Math.log2(f/440)+69;
+    const p0=clamp((m-64)/P.panSpan,-0.4,0.4),panner=x=>{const n=ac.createStereoPanner();n.pan.value=clamp(x,-1,1);n.connect(v.out);return n};
+    const pan=panner(p0),panL=panner(p0-P.width),panR=panner(p0+P.width);
+    v.out.gain.value=P.level*(0.12+0.88*a**1.5);
+    const tau=clamp(P.tau*(110/f)**0.6,0.4,12),fast=clamp(P.fast*(262/f)**0.35,0.1,0.9),tilt=(a-0.75)*P.velTilt;
+    P.db.forEach((db,i)=>{
+      const n=i+1,fn=n*f*Math.sqrt(1+0.00005*n*n);if(fn>12000)return;
+      const amp=10**((db+tilt*i)/20),k=1+P.hk*i**P.hp;
+      const env=(lv,dest)=>{const g=ac.createGain();g.connect(dest);
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(lv,t+P.attack);
+        g.gain.setTargetAtTime(lv*P.floor/k,t+P.attack,fast/k);
+        g.gain.setTargetAtTime(0,t+P.attack+fast*2.5/k,tau/k);return g};
+      // the lowest partials come from two slightly detuned strings, one each side
+      if(n<=3){osc(v,'sine',fn,env(amp*0.62,panL),t);osc(v,'sine',fn*1.0006,env(amp*0.62,panR),t+0.25/fn)}
+      else osc(v,'sine',fn,env(amp,pan),t);
+    });
+    const ns=ac.createBufferSource();ns.buffer=noise;
+    const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=Math.min(f*3,2500);
+    const ng=ac.createGain();ng.gain.setValueAtTime(P.thump*a,t);ng.gain.setTargetAtTime(0,t,0.01);
+    ns.connect(lp);lp.connect(ng);ng.connect(pan);ns.start(t);ns.stop(t+0.15);
+    v.end=t+tau*6;v.rel=f>1500?Infinity:P.rel;
+  },
   epiano(v,f,a,t){
     const tau=clamp(3.2*(220/f)**0.5,0.6,7);
     v.out.gain.value=0.3*(0.25+0.75*a);
@@ -498,7 +525,7 @@ addEventListener('pagehide',()=>{if(recording)toggleRec()});
 
 /* ---------- controls ---------- */
 const sel=$('trans');for(let i=-6;i<=6;i++)sel.add(new Option(i===0?'0':(i>0?'+':'')+i+'  ('+NAMES[(i+12)%12]+')',i));
-const SOUND={piano:'Grand piano',bright:'Bright piano',epiano:'Electric piano',organ:'Organ',pad:'Warm pad',strings:'Strings'};
+const SOUND={piano:'Grand piano',mellow:'Mellow grand',bright:'Bright piano',epiano:'Electric piano',organ:'Organ',pad:'Warm pad',strings:'Strings'};
 function apply(){
   $('inst').value=S.inst;$('vol').value=S.vol;$('rev').value=S.rev;$('vel').value=S.vel;$('range').value=S.range;
   $('labels').value=S.labels;$('bpm').value=S.bpm;$('beats').value=S.beats;$('trans').value=S.trans;
