@@ -78,7 +78,7 @@ body.mac .drag{height:38px}
       <label class="grp"><span>Sound</span>
         <select id="inst">
           <option value="piano">Grand piano</option>
-          <option value="salamander">Concert grand (sampled)</option>
+          <option value="salamander">Concert grand (6 layers)</option>
           <option value="mellow">Mellow grand</option>
           <option value="bright">Bright piano</option>
           <option value="epiano">Electric piano</option>
@@ -108,7 +108,7 @@ body.mac .drag{height:38px}
   <span><kbd>↑</kbd> <kbd>↓</kbd> touch</span>
   <span>Hold <kbd>Space</kbd> sustain</span>
   <span><kbd>⌘</kbd><kbd>R</kbd> record · <kbd>⌘</kbd><kbd>P</kbd> play · <kbd>⌘</kbd><kbd>K</kbd> click</span>
-  <span id="credit" hidden>Concert grand: Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a></span>
+  <span id="credit" hidden>Concert grand: Salamander Grand Piano (Yamaha C5, 6 layers) by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a></span>
 </div>
 <div class="upd" id="upd" role="status" aria-live="polite" hidden><b id="updT"></b><p id="updP"></p><div class="bar" id="updBar" hidden><i id="updI"></i></div><div class="row" id="updBtns"></div></div>
 <div class="overlay" id="confirm"><div><p id="confirmMsg"></p><div class="row"><button id="cYes" aria-pressed="true">Delete</button><button id="cNo">Cancel</button></div></div></div>
@@ -177,18 +177,23 @@ const INST={
   piano:(v,f,a,t)=>pianoVoice(v,f,a,t,0),
   bright:(v,f,a,t)=>pianoVoice(v,f,a,t,1),
   salamander(v,f,a,t){
-    // Recorded Yamaha C5 grand. Uses the nearest sample (at most 1.5 semitones
-    // away); softer playing is quieter and darker, as on a real piano.
-    const m=Math.round(12*Math.log2(f/440)+69),smp=nearestSample(m);
-    if(!smp)return INST.mellow(v,f,a,t); // still loading: play the closest synth meanwhile
-    const rate=2**((m-smp.m)/12),src=ac.createBufferSource();
+    // Recorded Yamaha C5 grand with 6 velocity layers (1 = loudest). Each layer
+    // has its own tone; its level is set here, about 5 dB a layer, with a
+    // smooth slope inside each layer. Long notes loop a tail whose decay was
+    // flattened, and the measured decay is re-applied while it loops.
+    const m=Math.round(12*Math.log2(f/440)+69),vel=clamp(a*127,1,127),want=6-Math.min(5,Math.floor((vel-1)/(127/6)));
+    const pick=pickSample(m,want);
+    if(!pick)return INST.mellow(v,f,a,t); // still loading: play the closest synth meanwhile
+    const {smp,layer}=pick,rate=2**((m-smp.m)/12),src=ac.createBufferSource();
     src.buffer=smp.buf;src.playbackRate.value=rate;
-    const lp=ac.createBiquadFilter();lp.type='lowpass';lp.Q.value=0.5;
-    lp.frequency.value=Math.min(f*(2.5+40*a**2.2),20000);
-    src.connect(lp);lp.connect(v.out);
-    v.out.gain.value=1.15*smp.gain*(0.06+0.94*a**1.7);
+    if(smp.ls!=null){src.loop=true;src.loopStart=smp.ls;src.loopEnd=smp.le}
+    src.connect(v.out);
+    const centre=(6-layer+0.5)*(127/6),db=-5*(layer-1)+(vel-centre)*(5/(127/6))-0.08*Math.max(0,m-60);
+    const g=0.85*10**(db/20);v.out.gain.setValueAtTime(g,t);
     src.start(t);v.src.push(src);
-    v.end=t+smp.buf.duration/rate;v.rel=m>=89?Infinity:m<48?0.14:0.09;
+    if(smp.ls!=null){const t1=t+smp.ls/rate,tau=8.686/smp.decay;v.out.gain.setTargetAtTime(0,t1,tau);v.end=t1+tau*7}
+    else v.end=t+smp.buf.duration/rate;
+    v.rel=m>=89?Infinity:m<48?0.14:0.09;
   },
   mellow(v,f,a,t){
     // Matched to a reference recording: round tone with few overtones, a soft
@@ -277,42 +282,39 @@ function pianoVoice(v,f,a,t,bright){
 }
 
 /* sampled piano: loaded and decoded only when chosen */
-const SAMPLES={state:'none',map:[]};
-function nearestSample(m){
-  let best=null;for(const s of SAMPLES.map)if(!best||Math.abs(s.m-m)<Math.abs(best.m-m))best=s;
-  return best&&Math.abs(best.m-m)<=2?best:null;
+/* sampled piano: 6 velocity layers, loaded one by one only when chosen */
+const SAMPLES={state:'none',layers:{},done:0};
+function pickSample(m,want){
+  // the wanted layer if loaded, else the nearest loaded one; then the nearest note
+  const have=Object.keys(SAMPLES.layers).map(Number);if(!have.length)return null;
+  const layer=have.reduce((b,l)=>Math.abs(l-want)<Math.abs(b-want)?l:b);
+  let best=null;for(const s of SAMPLES.layers[layer])if(!best||Math.abs(s.m-m)<Math.abs(best.m-m))best=s;
+  return best&&Math.abs(best.m-m)<=2?{smp:best,layer}:null;
 }
 function loadSamples(){
   if(SAMPLES.state!=='none')return;
   SAMPLES.state='loading';soundLabel();
-  const fail=()=>{SAMPLES.state='none';soundLabel('couldn’t load samples')};
-  const sc=document.createElement('script');sc.src='samples/salamander.js';sc.onerror=fail;
-  sc.onload=async()=>{
-    try{
-      audio();const PC={C:0,Ds:3,Fs:6,A:9},CAP=9;
-      const list=await Promise.all(Object.entries(window.SALAMANDER).map(async([name,b64])=>{
-        const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-        const raw=await ac.decodeAudioData(u.buffer);
-        // skip the silence MP3 encoding adds at the start, keep at most CAP seconds, fade the end
-        const sr=raw.sampleRate,ch0=raw.getChannelData(0);let pk=0;for(let i=0;i<ch0.length;i++)pk=Math.max(pk,Math.abs(ch0[i]));
-        let st=0;while(st<ch0.length&&Math.abs(ch0[st])<pk*0.02)st++;st=Math.max(0,st-Math.round(sr*0.002));
-        const len=Math.min(raw.length-st,Math.round(CAP*sr)),fade=Math.round(sr*1.5);
-        const buf=ac.createBuffer(raw.numberOfChannels,len,sr);
-        for(let c=0;c<raw.numberOfChannels;c++){const d=raw.getChannelData(c).subarray(st,st+len),o=buf.getChannelData(c);o.set(d);
-          if(len===Math.round(CAP*sr))for(let i=0;i<fade;i++)o[len-1-i]*=i/fade}
-        let e=0;const n=Math.min(len,Math.round(sr*0.3));
-        for(let c=0;c<buf.numberOfChannels;c++){const o=buf.getChannelData(c);for(let i=0;i<n;i++)e+=o[i]*o[i]}
-        return {m:12*(+name.slice(-1)+1)+PC[name.slice(0,-1)],buf,db:10*Math.log10(e/(n*buf.numberOfChannels)+1e-12)};
-      }));
-      // Even out loudness between neighbouring samples: bring each one to the
-      // average level of itself and its two neighbours on each side (by at most
-      // 6 dB), which keeps the piano's natural fall-off towards the top.
-      list.sort((a,b)=>a.m-b.m);
-      list.forEach((s,i)=>{const nb=list.slice(Math.max(0,i-2),i+3);s.gain=10**(clamp(nb.reduce((a,x)=>a+x.db,0)/nb.length-s.db,-6,6)/20)});
-      SAMPLES.map=list;SAMPLES.state='ready';delete window.SALAMANDER;soundLabel();
-    }catch{fail()}
+  // decode at 32 kHz to keep memory down: the source audio holds nothing above that
+  const dec=new OfflineAudioContext(2,32000,32000);
+  const order=[2,3,4,1,5,6];
+  const next=()=>{
+    const L=order[SAMPLES.done];
+    if(L==null){SAMPLES.state='ready';soundLabel();return}
+    const sc=document.createElement('script');sc.src=`samples/c5-layer${L}.js`;
+    sc.onerror=()=>{SAMPLES.state='none';soundLabel('couldn’t load samples')};
+    sc.onload=async()=>{
+      try{
+        const raw=window.C5_LAYERS[L];delete window.C5_LAYERS[L];
+        SAMPLES.layers[L]=await Promise.all(Object.entries(raw).map(async([m,[b64,ls,le,decay]])=>{
+          const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+          return {m:+m,buf:await dec.decodeAudioData(u.buffer),ls,le,decay};
+        }));
+        SAMPLES.done++;soundLabel();next();
+      }catch{SAMPLES.state='none';soundLabel('couldn’t load samples')}
+    };
+    document.head.appendChild(sc);
   };
-  document.head.appendChild(sc);
+  next();
 }
 
 const voices=new Map();
@@ -588,7 +590,7 @@ function apply(){
   soundLabel();
 }
 function soundLabel(note){
-  $('sSound').textContent=SOUND[S.inst]+(note?` (${note})`:S.inst==='salamander'&&SAMPLES.state==='loading'?' (loading…)':'');
+  $('sSound').textContent=SOUND[S.inst]+(note?` (${note})`:S.inst==='salamander'&&SAMPLES.state==='loading'?` (loading ${SAMPLES.done}/6…)`:'');
   $('credit').hidden=S.inst!=='salamander';
   if(S.inst==='salamander')loadSamples();
 }
