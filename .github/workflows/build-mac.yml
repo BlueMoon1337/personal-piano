@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # full history and tags, to list every change since the last build
 
       - uses: actions/setup-node@v5
         with:
@@ -75,7 +77,20 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           tag="v${version}-build.${{ github.run_number }}"
-          printf "**What's new:** %s\n\n" "$(git log -1 --pretty=%s)" > notes.md
+          # What's new: every commit that changed the app since the previous build, oldest first.
+          # The app's update banner shows the text after "What's new:" on that one line.
+          prev=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)
+          app_paths="index.html main.js preload.js updater.js swap.sh samples build package.json package-lock.json"
+          : > changes.txt
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            git log --reverse --no-merges --pretty=%s "$prev..HEAD" -- $app_paths > changes.txt
+          fi
+          [ -s changes.txt ] || git log -1 --pretty=%s > changes.txt
+          n=$(wc -l < changes.txt | tr -d ' ')
+          summary=$(head -n 3 changes.txt | paste -s -d ';' - | sed 's/;/; /g')
+          if [ "$n" -gt 3 ]; then summary="$summary; and $((n - 3)) more"; fi
+          printf "**What's new:** %s\n\n" "$summary" > notes.md
+          if [ "$n" -gt 1 ]; then sed 's/^/- /' changes.txt >> notes.md; echo >> notes.md; fi
           cat >> notes.md <<'NOTES'
           **Download:** `Piano-mac-apple-silicon.zip` for M1–M4 Macs, or `Piano-mac-intel.zip` for Intel Macs
           (check  menu → About This Mac).
