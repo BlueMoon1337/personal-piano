@@ -80,6 +80,8 @@ class Updater {
       });
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
       const rel = await res.json();
+      // An update was started while this (automatic) check waited for GitHub: leave its progress alone.
+      if (this.state.status === 'downloading' || this.state.status === 'installing') return;
       const latest = buildOf(rel.tag_name);
       const asset = (rel.assets || []).find((a) => a.name === ASSET);
       if (latest > this.build && asset) {

@@ -16,6 +16,9 @@ if mv "$app" "$bak"; then
   if mv "$new" "$app"; then
     rm -rf "$bak"
   else
+    # A move between disks that fails part-way leaves a partial copy behind;
+    # remove it, or the old app would be moved inside it instead of back.
+    rm -rf "$app"
     mv "$bak" "$app"
   fi
 fi

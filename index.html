@@ -484,6 +484,7 @@ addEventListener('keydown',e=>{
   audio();const m=press(base()+off,S.vel,'k'+e.code);if(m!=null)down.set(e.code,m);
 });
 addEventListener('keyup',e=>{
+  if(dialogOpen())return; // keys were let go when it opened; Space presses its buttons
   if(e.code==='Space'){e.preventDefault();sus.key=false;syncSus();return}
   if(e.key==='Meta'){releaseKeys(true);return}
   const m=down.get(e.code);if(m!=null){down.delete(e.code);lift(m,'k'+e.code)}
