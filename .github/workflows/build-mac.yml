@@ -92,7 +92,7 @@ jobs:
           printf "**What's new:** %s\n\n" "$summary" > notes.md
           if [ "$n" -gt 1 ]; then sed 's/^/- /' changes.txt >> notes.md; echo >> notes.md; fi
           cat >> notes.md <<'NOTES'
-          **Download:** `Piano-mac-apple-silicon.zip` for M1–M4 Macs, or `Piano-mac-intel.zip` for Intel Macs
+          **Download:** `Piano-mac-apple-silicon.zip` for Macs with an Apple chip (M1 or later), or `Piano-mac-intel.zip` for Intel Macs
           (check  menu → About This Mac).
 
           1. Unzip it and drag **Piano.app** into **Applications**.

@@ -19,7 +19,7 @@ A personal piano app for Mac that works fully offline: no account, and no intern
 | `Z` – `/` | lower octave (`S D G H J L ;` = black keys) |
 | `Q` – `]` | upper octave (`2 3 5 6 7 9 0 =` = black keys) |
 | `←` `→` | octave down / up |
-| `↑` `↓` | softer / harder touch |
+| `↑` `↓` | harder / softer touch |
 | `Space` (hold) | sustain pedal |
 | `Esc` or `⌘ .` | all notes off |
 | `⌘ R` / `⌘ P` / `⌘ K` / `⌘ L` | record / play / metronome / latch sustain |
@@ -27,7 +27,7 @@ A personal piano app for Mac that works fully offline: no account, and no intern
 ## Installing
 
 Download the latest build from the repository's **Releases** page (right-hand side on GitHub):
-`Piano-mac-apple-silicon.zip` for M1–M4 Macs, or `Piano-mac-intel.zip` for Intel Macs
+`Piano-mac-apple-silicon.zip` for Macs with an Apple chip (M1 or later), or `Piano-mac-intel.zip` for Intel Macs
 (check  menu → About This Mac).
 
 1. Unzip it and drag **Piano.app** into **Applications**.
