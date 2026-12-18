@@ -3,7 +3,9 @@ Yamaha-C5-v6.SET/PCM/RAMxx.PCM. Layout, as observed:
   [id u32][size u32] chunks, big-endian; the file is one 0x01000114 chunk.
   0x05000018: name table, 24 bytes/entry: 16-char name + 8 bytes.
   0x12000018: one sample: 66-byte header (8-byte id, u16 flags, u16, u16 rate,
-              u32 data bytes, 48 bytes) then 16-bit mono data."""
+              u32 data bytes, 48 bytes = 12 u32 with the loop start and end
+              at [8] and [9]) then mono data, one signed byte per sample, each
+              the difference from the previous sample (see decode())."""
 import struct,sys,os,glob
 def chunks(b,off,end):
     while off+8<=end:

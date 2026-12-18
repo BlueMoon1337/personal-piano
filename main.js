@@ -10,7 +10,7 @@ app.setName('Piano');
 // app.exit, not app.quit: quit would still let this copy open a window first.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => {
-  if (!win) return;
+  if (!win) return createWindow();
   if (win.isMinimized()) win.restore();
   win.focus();
 });

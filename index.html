@@ -12,7 +12,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
 .drag{height:30px;flex:none;-webkit-app-region:drag;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mute);letter-spacing:.02em}
 .piano{flex:1;display:flex;flex-direction:column;background:linear-gradient(#202023,#111113 45%,#0b0b0c);min-height:0}
-.top{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px;padding:6px 18px 16px;align-items:stretch}
+.top{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px;padding:6px 18px 16px;align-items:stretch;flex:0 1 auto;min-height:0;overflow-y:auto}
 .screen{background:#000;border:1px solid #2e2e33;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;justify-content:center;box-shadow:inset 0 2px 10px #000}
 .screen .ch{font-size:34px;font-weight:700;line-height:1.05;color:#fff;min-height:36px;font-variant-numeric:tabular-nums}
 .screen .nt{font-size:13px;color:#a3a3a8;min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -26,7 +26,7 @@ body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 -apple-system
 button,select,input[type=number]{font:inherit;font-size:14px;color:var(--txt);background:var(--ctl);border:1px solid var(--line);border-radius:8px;height:36px;padding:0 12px;cursor:pointer}
 button:hover,select:hover{border-color:#55555d}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #f472b6;outline-offset:1px}
-button[aria-pressed=true]{background:var(--felt);border-color:var(--felt)}
+button[aria-pressed=true],button.main{background:var(--felt);border-color:var(--felt)}
 button.sq{width:36px;padding:0;font-size:18px}
 input[type=number]{width:70px;cursor:text}
 input[type=range]{accent-color:var(--felt);width:110px;height:36px;margin:0}
@@ -34,7 +34,7 @@ input[type=range]{accent-color:var(--felt);width:110px;height:36px;margin:0}
 #rec[aria-pressed=true]::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;margin-right:7px;vertical-align:1px;animation:bl 1s steps(2) infinite}
 @keyframes bl{50%{opacity:.2}}
 @media(prefers-reduced-motion:reduce){#rec[aria-pressed=true]::before{animation:none}}
-.kbwrap{flex:1;min-height:150px;overflow-x:auto;overflow-y:hidden;border-top:5px solid var(--felt);background:#000;display:flex}
+.kbwrap{flex:1 0 0;min-height:min(200px,44vh);overflow-x:auto;overflow-y:hidden;border-top:5px solid var(--felt);background:#000;display:flex}
 .kb{position:relative;flex:none;height:100%;width:max(100%,calc(var(--n)*24px));touch-action:none}
 .k{position:absolute;top:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;cursor:pointer;font-size:12px;line-height:1.1}
 .w{height:100%;background:linear-gradient(#e9e6e0,#fbfaf7 9%,#fff);border:1px solid #a9a59d;border-top:0;border-radius:0 0 6px 6px;color:#8a867e;z-index:1;padding-bottom:12px;box-shadow:inset 0 -7px 0 #e2ddd4}
@@ -63,6 +63,8 @@ body.mac .drag{height:38px}
 .bar[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 @media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
+@media(max-height:560px){.help{display:none}}
+.top.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent);mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
 </style>
 </head>
 <body>
@@ -111,7 +113,7 @@ body.mac .drag{height:38px}
   <span id="credit" hidden>Concert grand: Salamander Grand Piano (Yamaha C5, 6 layers) by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a></span>
 </div>
 <div class="upd" id="upd" role="status" aria-live="polite" hidden><b id="updT"></b><p id="updP"></p><div class="bar" id="updBar" hidden><i id="updI"></i></div><div class="row" id="updBtns"></div></div>
-<div class="overlay" id="confirm"><div><p id="confirmMsg"></p><div class="row"><button id="cYes" aria-pressed="true">Delete</button><button id="cNo">Cancel</button></div></div></div>
+<div class="overlay" id="confirm"><div><p id="confirmMsg"></p><div class="row"><button id="cYes" class="main">Delete</button><button id="cNo">Cancel</button></div></div></div>
 
 <script>
 {
@@ -130,7 +132,7 @@ LOW.forEach((c,i)=>{CODE[c]=i-12;CHAR[i-12]=LOWCH[i]});
 UP.forEach((c,i)=>{CODE[c]=i;CHAR[i]=UPCH[i]});
 
 /* ---------- settings ---------- */
-const store={get(k,d){try{const v=localStorage.getItem('piano.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('piano.'+k,JSON.stringify(v))}catch{}}};
+const store={get(k,d){try{const v=localStorage.getItem('piano.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('piano.'+k,JSON.stringify(v));return true}catch{return false}}};
 const DEF={inst:'piano',vol:0.8,rev:0.22,vel:96,oct:4,trans:0,range:innerWidth<800?37:61,labels:'keys',bpm:90,beats:4};
 const S=Object.assign({},DEF);
 {const saved=store.get('settings',{}),num=(k,lo,hi)=>{const v=+saved[k];if(Number.isFinite(v))S[k]=clamp(v,lo,hi)};
@@ -434,7 +436,7 @@ function hit(e){
   const real=press(m-S.trans,S.vel*(0.55+0.55*y),src);
   ptr.set(e.pointerId,{key:m,m:real});
 }
-kb.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();audio();kb.setPointerCapture(e.pointerId);hit(e)});
+kb.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();document.activeElement?.blur?.();audio();kb.setPointerCapture(e.pointerId);hit(e)});
 kb.addEventListener('pointermove',e=>{if(ptr.has(e.pointerId))hit(e)});
 const pend=e=>{const p=ptr.get(e.pointerId);if(p){lift(p.m,'p'+e.pointerId);ptr.delete(e.pointerId)}};
 kb.addEventListener('pointerup',pend);kb.addEventListener('pointercancel',pend);kb.addEventListener('lostpointercapture',pend);
@@ -453,6 +455,7 @@ addEventListener('keydown',e=>{
     return;
   }
   if(e.altKey||inField)return;
+  if(e.code.startsWith('Arrow')&&t.matches?.('input[type=range]:focus-visible,select:focus-visible'))return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat){audio();sus.key=true;syncSus()}return}
   if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();setOct(S.oct+(e.code==='ArrowLeft'?-1:1));return}
   if(e.code==='ArrowUp'||e.code==='ArrowDown'){e.preventDefault();S.vel=clamp(S.vel+(e.code==='ArrowUp'?8:-8),20,127);$('vel').value=S.vel;save();return}
@@ -474,17 +477,23 @@ function panic(){releaseKeys();for(const [m,h] of holds)for(const s of [...h])li
 function setOct(o){S.oct=clamp(o,1,7);save();labels();scrollToMapped()}
 
 /* ---------- MIDI input ---------- */
-function onMidi(e){
-  const [s,d1,d2]=e.data,c=s&0xF0;
-  if(c===0x90&&d2>0){audio();press(d1,d2,'midi')}
-  else if(c===0x80||(c===0x90&&d2===0))lift(d1+S.trans,'midi');
-  else if(c===0xB0&&d1===64){sus.midi=d2>=64;syncSus()}
+const midiPedal=new Set();
+function onMidi(e,id){
+  const [s,d1,d2]=e.data,c=s&0xF0,src='midi:'+id;
+  if(c===0x90&&d2>0){audio();press(d1,d2,src)}
+  else if(c===0x80||(c===0x90&&d2===0))lift(d1+S.trans,src);
+  else if(c===0xB0&&d1===64){if(d2>=64)midiPedal.add(id);else midiPedal.delete(id);sus.midi=midiPedal.size>0;syncSus()}
   else if(c===0xB0&&(d1===123||d1===120))panic();
 }
+function midiGone(id){
+  // a keyboard was unplugged: it will never send its note-offs or pedal-up, so let go of them now
+  for(const [m,h] of holds)if(h.has('midi:'+id))lift(m,'midi:'+id);
+  midiPedal.delete(id);sus.midi=midiPedal.size>0;syncSus();
+}
 if(navigator.requestMIDIAccess)navigator.requestMIDIAccess().then(acc=>{
-  const hook=()=>{const ins=[...acc.inputs.values()];ins.forEach(i=>i.onmidimessage=onMidi);
+  const hook=()=>{const ins=[...acc.inputs.values()];ins.forEach(i=>{i.onmidimessage=e=>onMidi(e,i.id)});
     $('sMidi').textContent=ins.length?ins.map(i=>i.name).join(', '):'none';$('sMidi').title=$('sMidi').textContent};
-  hook();acc.onstatechange=hook;
+  hook();acc.onstatechange=e=>{const p=e?.port;if(p?.type==='input'&&p.state==='disconnected')midiGone(p.id);hook()};
 }).catch(()=>{$('sMidi').textContent='unavailable'});
 else $('sMidi').textContent='unavailable';
 
@@ -509,6 +518,9 @@ function tickMet(){
 /* ---------- recorder ---------- */
 const okTake=t=>t&&typeof t.name==='string'&&Number.isFinite(t.dur)&&Array.isArray(t.ev)&&t.ev.every(e=>Array.isArray(e)&&e.length===4&&e.every(Number.isFinite));
 let takes=(a=>Array.isArray(a)?a.filter(okTake):[])(store.get('takes',[])),recording=null,timers=[],playing=false;
+function saveTakes(){
+  if(!store.set('takes',takes))notice('Recording not saved','There’s no room left to store recordings, so this one will be lost when you quit. Export it as a MIDI file, or delete older recordings to make room.');
+}
 function rec(ty,m,v){if(recording)recording.ev.push([Math.round(performance.now()-recording.t0),ty,m,Math.round(v)|0])}
 function fillTakes(sel){
   const ts=$('takes');ts.length=0;
@@ -528,7 +540,7 @@ function toggleRec(){
     if(r.ev.some(e=>e[1]===1)){
       const d=new Date();
       takes.unshift({name:d.toLocaleDateString([],{month:'short',day:'numeric'})+' '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dur:t,ev:r.ev});
-      store.set('takes',takes);fillTakes(0);
+      saveTakes();fillTakes(0);
     }
     return;
   }
@@ -565,21 +577,22 @@ function midiFile(take){
 $('exp').onclick=()=>{
   const take=takes[$('takes').value];if(!take)return;
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([midiFile(take)],{type:'audio/midi'}));
-  a.download='Piano '+take.name.replace(/[^\w ]+/g,'-')+'.mid';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  a.download='Piano '+take.name.replace(/\s+/g,' ').replace(/[^\w ]+/g,'-')+'.mid';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 };
 let toDelete=null;
 $('del').onclick=()=>{
   const take=takes[$('takes').value];if(!take)return;
-  toDelete=take;releaseKeys();$('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');$('cNo').focus();
+  toDelete=take;releaseKeys();$('confirmMsg').textContent=`Delete the recording “${take.name}”?`;$('confirm').classList.add('show');behind(true);$('cNo').focus();
 };
 const dialogOpen=()=>$('confirm').classList.contains('show');
-function closeDialog(){$('confirm').classList.remove('show');toDelete=null}
+const behind=on=>['.piano','.help','#upd'].forEach(q=>document.querySelector(q).inert=on);
+function closeDialog(){$('confirm').classList.remove('show');behind(false);toDelete=null}
 $('cNo').onclick=closeDialog;
 $('confirm').addEventListener('pointerdown',e=>{if(e.target===$('confirm'))closeDialog()});
 $('cYes').onclick=()=>{
   const i=takes.indexOf(toDelete);closeDialog();if(i<0)return;
   if(playing)stopPlay();
-  takes.splice(i,1);store.set('takes',takes);fillTakes(0);
+  takes.splice(i,1);saveTakes();fillTakes(0);
 };
 
 addEventListener('pagehide',()=>{if(recording)toggleRec()});
@@ -604,7 +617,8 @@ $('vel').oninput=e=>{S.vel=+e.target.value;save()};
 $('range').onchange=e=>{S.range=+e.target.value;save();build();scrollToMapped();e.target.blur()};
 $('labels').onchange=e=>{S.labels=e.target.value;save();labels();e.target.blur()};
 $('trans').onchange=e=>{panic();S.trans=+e.target.value;save();labels();e.target.blur()};
-$('bpm').onchange=e=>{S.bpm=clamp(+e.target.value||90,30,260);e.target.value=S.bpm;save();e.target.blur()};
+$('bpm').onchange=e=>{S.bpm=clamp(+e.target.value||90,30,260);e.target.value=S.bpm;save()};
+$('bpm').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
 $('beats').onchange=e=>{S.beats=+e.target.value;save();e.target.blur()};
 $('octDn').onclick=()=>setOct(S.oct-1);$('octUp').onclick=()=>setOct(S.oct+1);
 $('sus').onclick=()=>{audio();sus.latch=!sus.latch;syncSus()};
@@ -616,29 +630,35 @@ document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resu
 window.pianoApp?.onCommand?.(cmd=>({record:toggleRec,play:togglePlay,metronome:toggleMet,panic,octUp:()=>setOct(S.oct+1),octDown:()=>setOct(S.oct-1),sustain:()=>{sus.latch=!sus.latch;syncSus()}})[cmd]?.());
 /* update banner (Mac app only) */
 let updTimer;
-function showUpdate(st){
+function banner(title,msg,buttons,progress){
   clearTimeout(updTimer);
-  const box=$('upd'),btns=$('updBtns');
-  if(st.status==='idle'){box.hidden=true;return}
+  $('updT').textContent=title;$('updP').textContent=msg;$('updP').hidden=!msg;
+  $('updBar').hidden=progress==null;$('updI').style.width=(progress|0)+'%';
+  const btns=$('updBtns');btns.textContent='';
+  for(const [label,fn,main] of buttons){const b=document.createElement('button');b.textContent=label;if(main)b.className='main';b.onclick=()=>{b.blur();fn()};btns.appendChild(b)}
+  $('upd').hidden=false;
+}
+function hideBanner(){clearTimeout(updTimer);$('upd').hidden=true}
+function notice(title,msg){banner(title,msg,[['OK',hideBanner]])}
+function showUpdate(st){
+  if(st.status==='idle'){hideBanner();return}
   const T={checking:['Checking for updates…',''],
     current:['Piano is up to date',st.build?`You have build ${st.build}, the latest.`:'This is a development copy.'],
     available:[`Update available: build ${st.build}`,st.notes||'A new version of Piano is ready to install.'],
     downloading:[`Downloading build ${st.build}… ${st.progress|0}%`,'You can keep playing while it downloads.'],
     installing:['Installing update…','Piano will restart in a moment.'],
     error:['Update failed',st.message||'']}[st.status]||['',''];
-  $('updT').textContent=T[0];$('updP').textContent=T[1];$('updP').hidden=!T[1];
-  $('updBar').hidden=st.status!=='downloading';$('updI').style.width=(st.progress|0)+'%';
-  btns.textContent='';
-  const btn=(label,action,main)=>{const b=document.createElement('button');b.textContent=label;if(main)b.setAttribute('aria-pressed','true');
-    b.onclick=()=>{b.blur();if(action==='close')box.hidden=true;else window.pianoApp.update(action)};btns.appendChild(b)};
-  if(st.status==='available'){btn('Update & Restart','install',1);btn("What's new",'notes');btn('Later','later')}
-  else if(st.status==='error'){btn('Try again','check');btn('Close','close')}
-  box.hidden=false;
-  if(st.status==='current')updTimer=setTimeout(()=>{box.hidden=true},5000);
+  const act=a=>()=>window.pianoApp.update(a);
+  banner(T[0],T[1],st.status==='available'?[['Update & Restart',act('install'),1],["What's new",act('notes')],['Later',act('later')]]
+    :st.status==='error'?[['Try again',act('check')],['Close',hideBanner]]:[],st.status==='downloading'?st.progress:null);
+  if(st.status==='current')updTimer=setTimeout(hideBanner,5000);
 }
 window.pianoApp?.onUpdate?.(showUpdate);
 if(window.pianoApp)document.body.classList.add('mac');else $('titlebar').style.display='none';
 
+/* on short windows the controls scroll; fade their bottom edge while there's more below */
+{const top=document.querySelector('.top'),cue=()=>top.classList.toggle('more',top.scrollTop+top.clientHeight<top.scrollHeight-4);
+  top.addEventListener('scroll',cue,{passive:true});new ResizeObserver(cue).observe(top)}
 apply();if(S.inst==='salamander')loadSamples();build();fillTakes(0);requestAnimationFrame(scrollToMapped);
 navigator.keyboard?.getLayoutMap?.().then(map=>{
   [...LOW,...UP].forEach(c=>{const ch=map.get(c);if(ch&&ch.length===1)CHAR[CODE[c]]=ch.toUpperCase()});labels();

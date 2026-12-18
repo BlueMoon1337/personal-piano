@@ -1,6 +1,6 @@
 # Piano
 
-A personal, fully offline piano app for Mac. All sound is synthesized live in the app: no samples, no internet, no account.
+A personal piano app for Mac that works fully offline: no account, and no internet needed to play. The Concert grand is a recorded piano built into the app; the other sounds are synthesized live. The internet is only used to check for updates.
 
 ## Features
 
@@ -48,7 +48,7 @@ You can also start one by hand: **Actions → Build Mac app → Run workflow**.
 
 ## Building it yourself on a Mac
 
-Requires Node.js 20 or later.
+Requires Node.js 22.12 or later.
 
 ```bash
 npm install

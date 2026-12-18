@@ -99,6 +99,8 @@ class Updater {
   async install() {
     const r = this.release;
     if (!r || BUSY.includes(this.state.status)) return;
+    // Claim the install at once, so a second click can't start a second download.
+    this.set({ status: 'downloading', build: r.build, progress: 0 });
     const bundle = path.resolve(process.execPath, '..', '..', '..');
     if (process.platform !== 'darwin' || !bundle.endsWith('.app'))
       return this.fail('Updates can only be installed in the Mac app.');
