@@ -111,6 +111,7 @@ app.whenReady().then(() => {
     applicationName: 'Piano',
     applicationVersion: app.getVersion(),
     version: updater.build ? `build ${updater.build}` : 'development build',
+    credits: 'Concert grand sound: Salamander Grand Piano by Alexander Holm, licensed CC-BY 3.0.',
   });
   ipcMain.on('update-action', (e, action) => {
     if (!win || e.sender !== win.webContents) return;

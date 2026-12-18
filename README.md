@@ -4,7 +4,7 @@ A personal, fully offline piano app for Mac. All sound is synthesized live in th
 
 ## Features
 
-- **7 sounds:** grand piano, mellow grand, bright piano, electric piano, organ, warm pad, strings
+- **8 sounds:** grand piano, concert grand (recorded samples), mellow grand, bright piano, electric piano, organ, warm pad, strings
 - **Play it with** the mouse or trackpad (press lower on a key to play louder), your computer keyboard, or any USB/Bluetooth **MIDI keyboard**, including its sustain pedal
 - **Sustain** (hold Space, use a MIDI pedal, or latch the Sustain button), plus reverb, volume and touch sensitivity
 - **Transpose** ±6 semitones, octave shift, and 25 / 37 / 49 / 61 / 76 / 88 keys
@@ -63,3 +63,10 @@ npm run build:mac
 ```
 
 `npm start` runs it in development; `npm run build:mac` writes `Piano.app` for both chip types into `dist/`. You can also open `index.html` directly in Chrome or Edge to play in a browser.
+
+## Credits
+
+The **Concert grand** sound uses the [Salamander Grand Piano](https://github.com/Tonejs/audio/tree/master/salamander)
+(Yamaha C5) by **Alexander Holm**, licensed [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/),
+in the 30-note MP3 set published with Tone.js. See `samples/SALAMANDER-README.txt`.
+All other sounds are synthesized by the app.
