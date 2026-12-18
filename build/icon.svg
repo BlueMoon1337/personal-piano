@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a2e"/><stop offset=".5" stop-color="#121214"/><stop offset="1" stop-color="#050506"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a2e"/><stop offset=".5" stop-color="#18181b"/><stop offset="1" stop-color="#0a0a0b"/></linearGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050506"/><stop offset="1" stop-color="#000"/></linearGradient>
     <linearGradient id="wk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dcd8d0"/><stop offset=".12" stop-color="#fbfaf7"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
     <linearGradient id="bk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000"/><stop offset=".2" stop-color="#34343a"/><stop offset=".8" stop-color="#1c1c20"/><stop offset="1" stop-color="#000"/></linearGradient>
-    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   </defs>
-  <g clip-path="url(#sq)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-    <rect x="100" y="352" width="824" height="22" fill="#db2777"/>
-    <g id="keys">
-      <rect x="104" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
-      <rect x="268" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
-      <rect x="432" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
-      <rect x="596" y="374" width="157" height="550" rx="14" fill="url(#wk)"/>
-      <rect x="760" y="374" width="160" height="550" rx="14" fill="url(#wk)"/>
-    </g>
-    <rect x="200" y="374" width="104" height="330" rx="12" fill="url(#bk)"/>
-    <rect x="384" y="374" width="104" height="330" rx="12" fill="url(#bk)"/>
-    <rect x="696" y="374" width="104" height="330" rx="12" fill="url(#bk)"/>
-    <rect x="100" y="100" width="824" height="252" fill="url(#bg)"/>
-    <circle cx="512" cy="228" r="9" fill="#db2777" opacity=".0"/>
-  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- one octave, whole and centred: case, pink felt, 7 white keys, black keys in 2 + 3 -->
+  <rect x="150" y="268" width="724" height="502" rx="34" fill="url(#case)"/>
+  <rect x="164" y="404" width="696" height="16" fill="#db2777"/>
+    <rect x="164.0" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="264.9" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="365.7" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="466.6" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="567.4" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="668.3" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="769.1" y="420" width="90.9" height="336" rx="16" fill="url(#wk)"/>
+    <rect x="230.9" y="420" width="58" height="206" rx="10" fill="url(#bk)"/>
+    <rect x="331.7" y="420" width="58" height="206" rx="10" fill="url(#bk)"/>
+    <rect x="533.4" y="420" width="58" height="206" rx="10" fill="url(#bk)"/>
+    <rect x="634.3" y="420" width="58" height="206" rx="10" fill="url(#bk)"/>
+    <rect x="735.1" y="420" width="58" height="206" rx="10" fill="url(#bk)"/>
   <rect x="100.5" y="100.5" width="823" height="823" rx="185" fill="none" stroke="#000" stroke-opacity=".35"/>
 </svg>
