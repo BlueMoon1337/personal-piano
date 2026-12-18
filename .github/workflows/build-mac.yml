@@ -1,0 +1,79 @@
+name: Build Mac app
+
+# Builds Piano.app on a real Mac so it comes out with a valid signature,
+# then publishes it as a GitHub Release you can download.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - main.js
+      - preload.js
+      - package.json
+      - package-lock.json
+      - build/**
+      - .github/workflows/build-mac.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-mac
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Package for Apple Silicon and Intel
+        run: npm run build:mac
+
+      - name: Sign (ad-hoc) and verify
+        run: |
+          for app in dist/Piano-darwin-*/Piano.app; do
+            xattr -cr "$app"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+
+      - name: Zip
+        run: |
+          mkdir -p out
+          ditto -c -k --keepParent dist/Piano-darwin-arm64/Piano.app out/Piano-mac-apple-silicon.zip
+          ditto -c -k --keepParent dist/Piano-darwin-x64/Piano.app out/Piano-mac-intel.zip
+          ls -la out
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v${version}-build.${{ github.run_number }}"
+          cat > notes.md <<'NOTES'
+          **Download:** `Piano-mac-apple-silicon.zip` for M1–M4 Macs, or `Piano-mac-intel.zip` for Intel Macs
+          (check  menu → About This Mac).
+
+          1. Unzip it and drag **Piano.app** into **Applications**.
+          2. Open Piano. macOS will say it can't verify the app. Click **Done**.
+          3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Piano.
+          4. Confirm with **Open Anyway** (and your password if asked). After this first time it opens normally.
+          NOTES
+          gh release create "$tag" out/*.zip \
+            --title "Piano ${version} (build ${{ github.run_number }})" \
+            --notes-file notes.md \
+            --target "${{ github.sha }}" \
+            --latest

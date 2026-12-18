@@ -24,18 +24,19 @@ A personal, fully offline piano app for Mac. All sound is synthesized live in th
 | `Esc` or `⌘ .` | all notes off |
 | `⌘ R` / `⌘ P` / `⌘ K` / `⌘ L` | record / play / metronome / latch sustain |
 
-## Installing the prebuilt app
+## Installing
 
-1. Unzip `Piano-mac-apple-silicon.zip` (M1/M2/M3/M4 Macs) or `Piano-mac-intel.zip` (older Intel Macs).
-2. Drag **Piano.app** into **Applications**.
-3. The build isn't signed by an Apple developer account, so once, in Terminal, run:
+Download the latest build from the repository's **Releases** page (right-hand side on GitHub):
+`Piano-mac-apple-silicon.zip` for M1–M4 Macs, or `Piano-mac-intel.zip` for Intel Macs
+(check  menu → About This Mac).
 
-   ```bash
-   xattr -cr /Applications/Piano.app && codesign --force --deep --sign - /Applications/Piano.app
-   ```
+1. Unzip it and drag **Piano.app** into **Applications**.
+2. Open Piano. macOS will say it can't verify the app. Click **Done**.
+3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Piano.
+4. Confirm with **Open Anyway** (and your password if asked). After this first time it opens normally.
 
-   This removes the "downloaded from the internet" flag and gives the app a local signature. Without it, macOS reports that the app "is damaged".
-4. Open Piano from Applications or Launchpad. If macOS asks about allowing MIDI devices, allow it.
+Builds are made automatically on a Mac by GitHub Actions (`.github/workflows/build-mac.yml`) whenever the app's code changes on `main`.
+You can also start one by hand: **Actions → Build Mac app → Run workflow**.
 
 ## Building it yourself on a Mac
 
