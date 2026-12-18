@@ -4,7 +4,7 @@ A personal, fully offline piano app for Mac. All sound is synthesized live in th
 
 ## Features
 
-- **8 sounds:** grand piano, concert grand (recorded samples), mellow grand, bright piano, electric piano, organ, warm pad, strings
+- **8 sounds:** grand piano, concert grand (recorded Yamaha C5 with 6 velocity layers), mellow grand, bright piano, electric piano, organ, warm pad, strings
 - **Play it with** the mouse or trackpad (press lower on a key to play louder), your computer keyboard, or any USB/Bluetooth **MIDI keyboard**, including its sustain pedal
 - **Sustain** (hold Space, use a MIDI pedal, or latch the Sustain button), plus reverb, volume and touch sensitivity
 - **Transpose** ±6 semitones, octave shift, and 25 / 37 / 49 / 61 / 76 / 88 keys
@@ -66,7 +66,16 @@ npm run build:mac
 
 ## Credits
 
-The **Concert grand** sound uses the [Salamander Grand Piano](https://github.com/Tonejs/audio/tree/master/salamander)
-(Yamaha C5) by **Alexander Holm**, licensed [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/),
-in the 30-note MP3 set published with Tone.js. See `samples/SALAMANDER-README.txt`.
+The **Concert grand** sound is the [Salamander Grand Piano](https://github.com/Tonejs/audio/tree/master/salamander)
+(Yamaha C5) by **Alexander Holm**, licensed [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+It comes from a Korg Pa-series conversion of it (`Yamaha-C5-v6.SET`: 6 velocity layers × 30 notes, stereo),
+turned into the files in `samples/` by `tools/build_c5.py`:
+
+- The Korg samples are 8-bit first-difference data; `tools/korgpcm.py` reads and decodes them.
+- Each note is trimmed, loudness-matched, and kept for 3.5 s plus a seamless loop whose decay is flattened;
+  the app re-applies the measured decay while the loop plays, so held notes fade naturally.
+- The softest layer is gently low-passed to remove 8-bit hiss.
+- Layer loudness (about 5 dB per layer) is set by the app, since the Korg multisample map is compressed.
+
+Regenerate with `python3 tools/build_c5.py path/to/Yamaha-C5-v6.SET samples` (needs numpy, scipy and ffmpeg).
 All other sounds are synthesized by the app.
