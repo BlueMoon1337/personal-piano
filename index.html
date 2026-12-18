@@ -61,6 +61,10 @@ body.mac .drag{height:38px}
 .bar{height:6px;border-radius:3px;background:var(--ctl);margin-top:10px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--felt);transition:width .2s}
 .bar[hidden]{display:none}
+/* checking, downloading and installing need no answer: a small note in the title bar, clear of the controls */
+.upd.mini{top:6px;right:12px;width:auto;max-width:calc(50% - 60px);display:flex;align-items:center;gap:10px;padding:4px 10px;border-left-width:3px;border-radius:8px;box-shadow:none}
+.upd.mini b{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upd.mini .bar{width:72px;flex:none;margin:0}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 @media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
 @media(max-height:560px){.help{display:none}}
@@ -521,12 +525,13 @@ let met=null;
 function toggleMet(){
   if(met){clearInterval(met.id);met=null;$('met').setAttribute('aria-pressed',false);return}
   audio();met={next:ac.currentTime+0.06,beat:0};met.id=setInterval(tickMet,25);tickMet();
-  $('met').setAttribute('aria-pressed',true);
+  $('met').setAttribute('aria-pressed',true);grid();
 }
 function tickMet(){
   if(met.next<ac.currentTime)met.next=ac.currentTime+0.03;
   while(met.next<ac.currentTime+0.12){
     const acc=S.beats>1&&met.beat%S.beats===0,t=met.next;
+    if(acc||S.beats===1)met.bar=t; // the latest bar line (with no accent, any click)
     const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=acc?1760:1100;
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(acc?0.5:0.32,t+0.001);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
     o.connect(g);g.connect(out);o.start(t);o.stop(t+0.06);
@@ -541,6 +546,13 @@ function saveTakes(){
   if(!store.set('takes',takes))notice('Recording not saved','There’s no room left to store recordings, so this one will be lost when you quit. Export it as a MIDI file, or delete older recordings to make room.');
 }
 function rec(ty,m,v){if(recording)recording.ev.push([Math.round(performance.now()-recording.t0),ty,m,Math.round(v)|0])}
+function grid(){
+  // where the metronome's bar lines fall in a recording (when you hear the click), so its MIDI file can line up with them
+  if(!recording||recording.at!=null||!met||met.bar==null)return;
+  const o=ac.getOutputTimestamp?.(),heard=o?.performanceTime>0?o.performanceTime+(met.bar-o.contextTime)*1000
+    :performance.now()+(met.bar-ac.currentTime+(ac.outputLatency||ac.baseLatency||0))*1000;
+  Object.assign(recording,{bpm:S.bpm,sig:S.beats,at:heard-recording.t0});
+}
 function fillTakes(sel){
   const ts=$('takes');ts.length=0;
   if(takes.length)takes.forEach((t,i)=>ts.add(new Option(t.name+' · '+fmt(t.dur),i)));else ts.add(new Option('No recordings',''));
@@ -557,13 +569,14 @@ function toggleRec(){
     if(sustain)r.ev.push([t,2,0,0]);
     $('rec').setAttribute('aria-pressed',false);$('rec').textContent='Record';
     if(r.ev.some(e=>e[1]===1)){
-      const d=new Date();
-      takes.unshift({name:d.toLocaleDateString([],{month:'short',day:'numeric'})+' '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dur:t,ev:r.ev});
+      // the tempo it was played at; with the click on, also the last bar line at or before the start (in ms, 0 or less)
+      const d=new Date(),bar=60000/r.bpm*(r.sig===6?3:r.sig===1?1:r.sig),beat0=r.at==null?0:Math.round(r.at-Math.ceil(r.at/bar)*bar);
+      takes.unshift({name:d.toLocaleDateString([],{month:'short',day:'numeric'})+' '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dur:t,ev:r.ev,bpm:r.bpm,sig:r.sig,beat0});
       saveTakes();fillTakes(0);
     }
     return;
   }
-  recording={t0:performance.now(),ev:[]};
+  recording={t0:performance.now(),ev:[],bpm:S.bpm,sig:S.beats};grid();
   if(sustain)recording.ev.push([0,2,1,0]);
   $('rec').setAttribute('aria-pressed',true);$('rec').textContent='Stop';
 }
@@ -584,9 +597,11 @@ function stopPlay(){
 }
 function midiFile(take){
   const vlq=n=>{const a=[n&127];while(n>>=7)a.unshift((n&127)|128);return a};
-  const trk=[0,0xFF,0x51,3,0x07,0xA1,0x20];let last=0;
+  // the tempo and time signature it was played in (older recordings: 120 BPM), starting on a bar line of the click
+  const bpm=clamp(+take.bpm||120,30,260),sig=[1,2,3,4,6].includes(take.sig)?take.sig:4,from=clamp(+take.beat0||0,-8000,0),us=Math.round(6e7/bpm);
+  const trk=[0,0xFF,0x58,4,sig===1?4:sig,sig===6?3:2,sig===6?12:24,8,0,0xFF,0x51,3,us>>16&255,us>>8&255,us&255];let last=0;
   for(const [t,ty,m,v] of take.ev){
-    const tick=Math.round(t*0.96);trk.push(...vlq(Math.max(0,tick-last)));last=Math.max(last,tick);
+    const tick=Math.round((t-from)*bpm*0.008);trk.push(...vlq(Math.max(0,tick-last)));last=Math.max(last,tick);
     if(ty===1)trk.push(0x90,m,clamp(v,1,127));else if(ty===0)trk.push(0x80,m,64);else trk.push(0xB0,64,m?127:0);
   }
   trk.push(0,0xFF,0x2F,0);
@@ -650,7 +665,7 @@ window.pianoApp?.onCommand?.(cmd=>({record:toggleRec,play:togglePlay,metronome:t
 /* update banner (Mac app only) */
 let updTimer;
 function banner(title,msg,buttons,progress){
-  clearTimeout(updTimer);
+  clearTimeout(updTimer);$('upd').classList.toggle('mini',!buttons.length);
   $('updT').textContent=title;$('updP').textContent=msg;$('updP').hidden=!msg;
   $('updBar').hidden=progress==null;$('updI').style.width=(progress|0)+'%';
   const btns=$('updBtns');btns.textContent='';
@@ -662,10 +677,10 @@ function notice(title,msg){banner(title,msg,[['OK',hideBanner]])}
 function showUpdate(st){
   if(st.status==='idle'){hideBanner();return}
   const T={checking:['Checking for updates…',''],
-    current:['Piano is up to date',st.build?`You have build ${st.build}, the latest.`:'This is a development copy.'],
+    current:[st.build?`Piano is up to date (build ${st.build})`:'This is a development copy',''],
     available:[`Update available: build ${st.build}`,st.notes||'A new version of Piano is ready to install.'],
-    downloading:[`Downloading build ${st.build}… ${st.progress|0}%`,'You can keep playing while it downloads.'],
-    installing:['Installing update…','Piano will restart in a moment.'],
+    downloading:[`Downloading build ${st.build}… ${st.progress|0}%`,''],
+    installing:['Installing update… Piano will restart',''],
     error:['Update failed',st.message||'']}[st.status]||['',''];
   const act=a=>()=>window.pianoApp.update(a);
   banner(T[0],T[1],st.status==='available'?[['Update & Restart',act('install'),1],["What's new",act('notes')],['Later',act('later')]]

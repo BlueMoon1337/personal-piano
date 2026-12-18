@@ -10,7 +10,7 @@ A personal piano app for Mac that works fully offline: no account, and no intern
 - **Transpose** ±6 semitones, octave shift, and 25 / 37 / 49 / 61 / 76 / 88 keys
 - **Chord readout** that names what you're holding (Cmaj7, F/A, Dsus4…)
 - **Metronome** in 2/4, 3/4, 4/4 or 6/8
-- **Recorder:** record takes, play them back, and export them as MIDI files. Takes are saved between launches.
+- **Recorder:** record takes, play them back, and export them as MIDI files. Takes are saved between launches. A take recorded with the metronome on exports at its tempo and time signature, with the bar lines on the click.
 
 ## Keyboard shortcuts
 
