@@ -468,18 +468,23 @@ function screen(){
 /* ---------- mouse & touch ---------- */
 const ptr=new Map();
 function keyAt(x,y){const el=document.elementFromPoint(x,y)?.closest?.('.k');return el&&kb.contains(el)?el:null}
-function hit(e){
-  const el=keyAt(e.clientX,e.clientY),m=el?+el.dataset.m:null,src='p'+e.pointerId,prev=ptr.get(e.pointerId);
-  if(prev&&prev.key===m)return;
-  if(prev)lift(prev.m,src);
-  if(m==null){ptr.delete(e.pointerId);return}
-  const r=el.getBoundingClientRect(),y=clamp((e.clientY-r.top)/r.height,0,1);
-  const real=press(m-S.trans,S.vel*(0.55+0.55*y),src);
-  ptr.set(e.pointerId,{key:m,m:real});
+function hit(id,x,y){
+  // the pointer is here now: play the key under it and let go of the one it was on (off the keys: just let go)
+  const p=ptr.get(id),src='p'+id,el=keyAt(x,y),key=el?+el.dataset.m:null;
+  p.x=x;p.y=y;if(p.key===key)return;
+  if(p.m!=null)lift(p.m,src);
+  p.key=key;p.m=null;if(!el)return;
+  const r=el.getBoundingClientRect();
+  p.m=press(key-S.trans,S.vel*(0.55+0.55*clamp((y-r.top)/r.height,0,1)),src);
 }
-kb.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();document.activeElement?.blur?.();audio();kb.setPointerCapture(e.pointerId);hit(e)});
-kb.addEventListener('pointermove',e=>{if(ptr.has(e.pointerId))hit(e)});
-const pend=e=>{const p=ptr.get(e.pointerId);if(p){lift(p.m,'p'+e.pointerId);ptr.delete(e.pointerId)}};
+kb.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();document.activeElement?.blur?.();audio();kb.setPointerCapture(e.pointerId);pend(e);ptr.set(e.pointerId,{key:null,m:null});hit(e.pointerId,e.clientX,e.clientY)});
+kb.addEventListener('pointermove',e=>{
+  const p=ptr.get(e.pointerId);if(!p)return;
+  // a quick slide can jump over several keys between two events, so follow the line in small steps
+  const {x,y}=p,dx=e.clientX-x,dy=e.clientY-y,n=Math.ceil(Math.hypot(dx,dy)/6);
+  for(let i=1;i<=n;i++)hit(e.pointerId,x+dx*i/n,y+dy*i/n);
+});
+const pend=e=>{const p=ptr.get(e.pointerId);if(p){if(p.m!=null)lift(p.m,'p'+e.pointerId);ptr.delete(e.pointerId)}};
 kb.addEventListener('pointerup',pend);kb.addEventListener('pointercancel',pend);kb.addEventListener('lostpointercapture',pend);
 kb.addEventListener('contextmenu',e=>e.preventDefault());
 
@@ -509,7 +514,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{
   if(dialogOpen())return; // keys were let go when it opened; Space presses its buttons
   if(e.code==='Space'){e.preventDefault();sus.key=false;syncSus();return}
-  if(e.key==='Meta'){releaseKeys(true);return}
+  if(e.key==='Meta'){releaseKeys();return} // macOS doesn't report keys let go while ⌘ is down, so Space may be up by now
   const m=down.get(e.code);if(m!=null){down.delete(e.code);lift(m,'k'+e.code)}
 });
 function releaseKeys(keepSus){for(const [c,m] of down)lift(m,'k'+c);down.clear();if(!keepSus){sus.key=false;syncSus()}}
@@ -648,7 +653,7 @@ $('confirm').addEventListener('pointerdown',e=>{if(e.target===$('confirm'))close
 $('cYes').onclick=()=>{
   const i=takes.indexOf(toDelete);closeDialog();if(i<0)return;
   if(playing)stopPlay();
-  takes.splice(i,1);saveTakes();fillTakes(0);
+  takes.splice(i,1);saveTakes();fillTakes(Math.min(i,takes.length-1)); // stay at this place in the list
 };
 
 addEventListener('pagehide',()=>{if(recording)toggleRec()});
@@ -675,7 +680,7 @@ $('labels').onchange=e=>{S.labels=e.target.value;save();labels();e.target.blur()
 $('trans').onchange=e=>{panic();S.trans=+e.target.value;save();labels();e.target.blur()};
 $('bpm').onchange=e=>{S.bpm=clamp(+e.target.value||90,30,260);e.target.value=S.bpm;save()};
 $('bpm').onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape')e.target.blur()};
-$('beats').onchange=e=>{S.beats=+e.target.value;save();e.target.blur()};
+$('beats').onchange=e=>{S.beats=+e.target.value;if(met)met.beat=0;save();e.target.blur()}; // the next click starts a new bar
 $('octDn').onclick=()=>setOct(S.oct-1);$('octUp').onclick=()=>setOct(S.oct+1);
 $('sus').onclick=()=>{audio();sus.latch=!sus.latch;syncSus()};
 $('met').onclick=toggleMet;$('rec').onclick=toggleRec;$('play').onclick=togglePlay;

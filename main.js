@@ -98,7 +98,11 @@ function buildMenu() {
         { role: 'zoomOut' },
       ],
     },
-    { role: 'windowMenu' },
+    {
+      // the standard Window menu, plus Close (⌘W), which Electron leaves out on a Mac
+      role: 'windowMenu',
+      submenu: [{ role: 'close' }, { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -128,6 +132,8 @@ app.whenReady().then(() => {
     if (!win) createWindow();
   });
 });
+
+app.on('will-quit', () => updater && updater.cleanup());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

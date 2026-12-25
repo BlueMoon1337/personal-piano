@@ -9,7 +9,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 // Electron's fs treats .asar files as folders, so it can't delete a folder holding
 // the downloaded app (its Resources/app.asar). The original fs can.
-const rawfs = require('original-fs').promises;
+const rawfs = require('original-fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
@@ -47,6 +47,7 @@ class Updater {
     this.build = localBuild();
     this.state = { status: 'idle' };
     this.release = null;
+    this.dir = null; // the temporary folder of a download in progress
     this.dismissed = 0;
     this.file = path.join(app.getPath('userData'), 'updates.json');
     this.settings = { auto: true };
@@ -117,9 +118,8 @@ class Updater {
       return this.fail("Piano can't update itself in its current folder. Move it into Applications and try again.");
     }
 
-    let dir;
     try {
-      dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'piano-update-'));
+      const dir = this.dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'piano-update-'));
       const zip = path.join(dir, ASSET);
       await this.download(r.asset.browser_download_url, zip, r.asset.size, r.build);
 
@@ -136,17 +136,26 @@ class Updater {
 
       const script = path.join(dir, 'swap.sh');
       await fsp.copyFile(path.join(__dirname, 'swap.sh'), script);
+      this.dir = null; // from here on the script looks after the folder
       const child = spawn('/bin/sh', [script, String(process.pid), bundle, fresh, dir], { detached: true, stdio: 'ignore' });
       child.on('error', (e) => {
-        rawfs.rm(dir, { recursive: true, force: true }).catch(() => {});
+        this.dir = dir;
+        this.cleanup();
         this.fail(`Couldn't start the installer: ${e.message}`);
       });
       child.on('spawn', () => setTimeout(() => app.quit(), 300));
       child.unref();
     } catch (e) {
-      if (dir) rawfs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      this.cleanup();
       this.fail(e.message || 'The update failed. Please try again.');
     }
+  }
+
+  // Remove an unfinished download (also when Piano quits partway through one).
+  cleanup() {
+    const dir = this.dir;
+    this.dir = null;
+    try { if (dir) rawfs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch {}
   }
 
   async download(url, file, size, build) {
