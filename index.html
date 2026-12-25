@@ -152,22 +152,30 @@ const save=()=>store.set('settings',S);
 const base=()=>12*(S.oct+1);
 
 /* ---------- audio engine ---------- */
-let ac,out,bus,wet,noise;
+let ac,out,bus,pre,conv,wet,noise,nap;
+const NAP=5*60e3;
 function audio(){
+  clearTimeout(nap);nap=setTimeout(rest,NAP);
   if(ac){if(ac.state!=='running')ac.resume().catch(()=>{});return ac}
   ac=new AudioContext({latencyHint:'interactive'});
   const comp=ac.createDynamicsCompressor();
   comp.threshold.value=-12;comp.knee.value=8;comp.ratio.value=4;comp.attack.value=0.002;comp.release.value=0.2;
   out=ac.createGain();out.gain.value=S.vol;out.connect(comp);comp.connect(ac.destination);
   bus=ac.createGain();bus.connect(out);
-  const conv=ac.createConvolver();conv.buffer=impulse(2.6);
-  const pre=ac.createBiquadFilter();pre.type='lowpass';pre.frequency.value=5200;
+  conv=ac.createConvolver();conv.buffer=impulse(2.6);
+  pre=ac.createBiquadFilter();pre.type='lowpass';pre.frequency.value=5200;
   wet=ac.createGain();wet.gain.value=S.rev*0.9;
-  bus.connect(pre);pre.connect(conv);conv.connect(wet);wet.connect(out);
+  bus.connect(pre);conv.connect(wet);wet.connect(out);reverb();
   noise=ac.createBuffer(1,ac.sampleRate*0.25,ac.sampleRate);
   const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   return ac;
 }
+// Even in silence a running audio engine wakes the Mac hundreds of times a second,
+// so pause it after a few minutes without a sound. audio() starts it again.
+function rest(){if(voices.size||met||playing||recording)nap=setTimeout(rest,NAP);else ac.suspend().catch(()=>{})}
+const wake=()=>{if(ac&&ac.state!=='running')audio()};
+// at zero, don't work the reverb out at all: it costs as much as a good handful of notes
+function reverb(){if(S.rev)pre.connect(conv);else pre.disconnect()}
 function impulse(sec){
   const r=ac.sampleRate,len=Math.floor(r*sec),b=ac.createBuffer(2,len,r);
   for(let c=0;c<2;c++){const d=b.getChannelData(c);let lp=0;
@@ -176,8 +184,20 @@ function impulse(sec){
 }
 const hz=m=>440*2**((m-69)/12);
 const MELLOW={db:[0,-12.9,-20,-25.6,-38.7,-59.4,-61.9,-59.8,-63.4,-52.3],level:0.2,tau:6,fast:0.36,floor:0.022,hk:0.004,hp:3.2,attack:0.017,velTilt:4,panSpan:60,width:0.8,thump:0.12,rel:0.045};
-function osc(v,type,f,dest,t){const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(dest);o.start(t);v.src.push(o);return o}
+// end: when this part of the sound has faded away, if that is before the note itself ends
+function osc(v,type,f,dest,t,end=Infinity){const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(dest);o.start(t);o.end=end;v.src.push(o);return o}
+// when a sound that decays from this level (time constant tc) is inaudible: 110 dB below full scale
+const gone=(level,t,tc)=>t+tc*Math.max(0,Math.log(level*3e5));
 function gain(v,val,dest){const g=ac.createGain();g.gain.value=val;g.connect(dest);return g}
+
+// The organ's drawbars are all whole multiples of the octave below, so one oscillator can play the lot.
+const DRAWBARS=[[1,0.6],[2,1],[3,0.35],[4,0.7],[6,0.35],[8,0.4],[12,0.15],[16,0.18]],waves={};
+function organWave(f){
+  const bars=DRAWBARS.filter(([h])=>f/2*h<=14000),n=bars.length;
+  if(!waves[n]){const im=new Float32Array(17);for(const [h,am] of bars)im[h]=am;
+    waves[n]=ac.createPeriodicWave(new Float32Array(17),im,{disableNormalization:true})}
+  return waves[n];
+}
 
 const INST={
   piano:(v,f,a,t)=>pianoVoice(v,f,a,t,0),
@@ -187,8 +207,8 @@ const INST={
     // has its own tone; its level is set here, about 5 dB a layer, with a
     // smooth slope inside each layer. Long notes loop a tail whose decay was
     // flattened, and the measured decay is re-applied while it loops.
-    const m=Math.round(12*Math.log2(f/440)+69),vel=clamp(a*127,1,127),want=6-Math.min(5,Math.floor((vel-1)/(127/6)));
-    const pick=pickSample(m,want);
+    const m=Math.round(12*Math.log2(f/440)+69),vel=clamp(a*127,1,127),want=layerFor(vel);
+    loadLayers(want);const pick=pickSample(m,want);
     if(!pick)return INST.mellow(v,f,a,t); // still loading: play the closest synth meanwhile
     const {smp,layer}=pick,rate=2**((m-smp.m)/12),src=ac.createBufferSource();
     src.buffer=smp.buf;src.playbackRate.value=rate;
@@ -207,18 +227,19 @@ const INST={
     const P=window.__mellow||MELLOW,m=12*Math.log2(f/440)+69;
     const p0=clamp((m-64)/P.panSpan,-0.4,0.4),panner=x=>{const n=ac.createStereoPanner();n.pan.value=clamp(x,-1,1);n.connect(v.out);return n};
     const pan=panner(p0),panL=panner(p0-P.width),panR=panner(p0+P.width);
-    v.out.gain.value=P.level*(0.12+0.88*a**1.5);
+    const level=v.out.gain.value=P.level*(0.12+0.88*a**1.5);
     const tau=clamp(P.tau*(110/f)**0.6,0.4,12),fast=clamp(P.fast*(262/f)**0.35,0.1,0.9),tilt=(a-0.75)*P.velTilt;
     P.db.forEach((db,i)=>{
       const n=i+1,fn=n*f*Math.sqrt(1+0.00005*n*n);if(fn>12000)return;
       const amp=10**((db+tilt*i)/20),k=1+P.hk*i**P.hp;
+      const slow=t+P.attack+fast*2.5/k,end=i?gone(level*amp*(P.floor/k+0.082),slow,tau/k):Infinity;
       const env=(lv,dest)=>{const g=ac.createGain();g.connect(dest);
         g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(lv,t+P.attack);
         g.gain.setTargetAtTime(lv*P.floor/k,t+P.attack,fast/k);
-        g.gain.setTargetAtTime(0,t+P.attack+fast*2.5/k,tau/k);return g};
+        g.gain.setTargetAtTime(0,slow,tau/k);return g};
       // the lowest partials come from two slightly detuned strings, one each side
-      if(n<=3){osc(v,'sine',fn,env(amp*0.62,panL),t);osc(v,'sine',fn*1.0006,env(amp*0.62,panR),t+0.25/fn)}
-      else osc(v,'sine',fn,env(amp,pan),t);
+      if(n<=3){osc(v,'sine',fn,env(amp*0.62,panL),t,end);osc(v,'sine',fn*1.0006,env(amp*0.62,panR),t+0.25/fn,end)}
+      else osc(v,'sine',fn,env(amp,pan),t,end);
     });
     const ns=ac.createBufferSource();ns.buffer=noise;
     const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=Math.min(f*3,2500);
@@ -228,7 +249,7 @@ const INST={
   },
   epiano(v,f,a,t){
     const tau=clamp(3.2*(220/f)**0.5,0.6,7);
-    v.out.gain.value=0.3*(0.25+0.75*a);
+    const level=v.out.gain.value=0.3*(0.25+0.75*a);
     const env=gain(v,0,v.out);
     env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(1,t+0.003);env.gain.setTargetAtTime(0,t+0.003,tau);
     const c=osc(v,'sine',f,env,t);
@@ -236,22 +257,21 @@ const INST={
     const idx=f*(0.6+2.6*a);mg.gain.setValueAtTime(idx,t);mg.gain.setTargetAtTime(f*0.15,t,0.22);
     osc(v,'sine',f,mg,t);
     const tg=gain(v,0,v.out);tg.gain.setValueAtTime(0.12*a,t);tg.gain.setTargetAtTime(0,t,0.05);
-    osc(v,'sine',Math.min(f*7.1,15000),tg,t);
+    osc(v,'sine',Math.min(f*7.1,15000),tg,t,gone(level*0.12*a,t,0.05));
     osc(v,'sine',f*1.002,gain(v,0.25,env),t);
     v.end=t+tau*6;v.rel=0.12;
   },
   organ(v,f,a,t){
     v.out.gain.setValueAtTime(0,t);v.out.gain.linearRampToValueAtTime(0.085,t+0.012);
     const lfo=ac.createOscillator();lfo.frequency.value=5.6;const lg=ac.createGain();lg.gain.value=7;lfo.connect(lg);lfo.start(t);v.src.push(lfo);
-    [[0.5,0.6],[1,1],[1.5,0.35],[2,0.7],[3,0.35],[4,0.4],[6,0.15],[8,0.18]].forEach(([h,am])=>{
-      if(f*h>14000)return;const o=osc(v,'sine',f*h,gain(v,am,v.out),t);lg.connect(o.detune)});
+    const o=osc(v,'sine',f/2,v.out,t);o.setPeriodicWave(organWave(f));lg.connect(o.detune);
     v.end=Infinity;v.rel=0.03;
   },
   pad(v,f,a,t){
     const flt=ac.createBiquadFilter();flt.type='lowpass';flt.Q.value=0.7;flt.connect(v.out);
     flt.frequency.setValueAtTime(300,t);flt.frequency.linearRampToValueAtTime(900+2200*a,t+0.9);
     v.out.gain.setValueAtTime(0,t);v.out.gain.linearRampToValueAtTime(0.07,t+0.7);
-    [-9,0,9].forEach(d=>{const o=osc(v,'sawtooth',f,gain(v,0.5,flt),t);o.detune.value=d});
+    const saws=gain(v,0.5,flt);[-9,0,9].forEach(d=>{osc(v,'sawtooth',f,saws,t).detune.value=d});
     osc(v,'triangle',f/2,gain(v,0.6,flt),t);
     v.end=Infinity;v.rel=1.1;
   },
@@ -259,7 +279,7 @@ const INST={
     const flt=ac.createBiquadFilter();flt.type='lowpass';flt.frequency.value=Math.min(f*6,9000);flt.Q.value=0.5;flt.connect(v.out);
     v.out.gain.setValueAtTime(0,t);v.out.gain.linearRampToValueAtTime(0.075*(0.5+0.5*a),t+0.18);
     const lfo=ac.createOscillator();lfo.frequency.value=5.2;const lg=ac.createGain();lg.gain.value=0;lg.gain.linearRampToValueAtTime(9,t+0.6);lfo.connect(lg);lfo.start(t);v.src.push(lfo);
-    [-6,5].forEach(d=>{const o=osc(v,'sawtooth',f,gain(v,0.5,flt),t);o.detune.value=d;lg.connect(o.detune)});
+    const saws=gain(v,0.5,flt);[-6,5].forEach(d=>{const o=osc(v,'sawtooth',f,saws,t);o.detune.value=d;lg.connect(o.detune)});
     v.end=Infinity;v.rel=0.45;
   }
 };
@@ -267,18 +287,19 @@ function pianoVoice(v,f,a,t,bright){
   const tau=clamp(7.5*(110/f)**0.72,0.35,16);
   const B=0.00008*(f/261.6)**0.9;
   const br=(bright?0.55:0.38)+0.55*a;
-  v.out.gain.value=0.16*(0.12+0.88*a**1.5)*(bright?1.1:1);
+  const level=v.out.gain.value=0.16*(0.12+0.88*a**1.5)*(bright?1.1:1);
   const lim=bright?14:11;
   for(let n=1;n<=lim;n++){
     const fn=n*f*Math.sqrt(1+B*n*n);if(fn>16000)break;
     const amp=br**((n-1)*0.85)/n**(f<200?0.5:0.85)*(n===1&&f<120?0.6:1);
-    const tn=tau/(1+0.5*(n-1)**1.1);
+    const tn=tau/(1+0.5*(n-1)**1.1),slow=t+0.003+tn*0.3;
+    const end=n>1?gone(level*amp*0.354,slow,tn):Infinity; // the higher the partial, the sooner it is gone
     const pg=ac.createGain();pg.connect(v.out);
     pg.gain.setValueAtTime(0,t);pg.gain.linearRampToValueAtTime(amp,t+0.003);
     pg.gain.setTargetAtTime(amp*0.32,t+0.003,tn*0.1);
-    pg.gain.setTargetAtTime(0,t+0.003+tn*0.3,tn);
-    osc(v,'sine',fn,pg,t);
-    if(n<=3)osc(v,'sine',fn*(1+0.0007*(4-n)),gain(v,0.55,pg),t);
+    pg.gain.setTargetAtTime(0,slow,tn);
+    osc(v,'sine',fn,pg,t,end);
+    if(n<=3)osc(v,'sine',fn*(1+0.0007*(4-n)),gain(v,0.55,pg),t,end);
   }
   const ns=ac.createBufferSource();ns.buffer=noise;
   const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=Math.min(f*4+800,9000);bp.Q.value=0.9;
@@ -287,8 +308,10 @@ function pianoVoice(v,f,a,t,bright){
   v.end=t+tau*6;v.rel=f>1300?Infinity:0.07+0.12*(110/f)**0.3;
 }
 
-/* sampled piano: 6 velocity layers, loaded one by one only when chosen */
-const SAMPLES={state:'none',layers:{},done:0};
+/* sampled piano: 6 velocity layers. Each takes about 28 MB of memory, so it is loaded when first played
+   (the nearest loaded layer stands in meanwhile), or all of them at once if a MIDI keyboard is connected */
+const SAMPLES={layers:{},todo:[],bad:new Set(),busy:false};
+const layerFor=vel=>6-Math.min(5,Math.floor((clamp(vel,1,127)-1)/(127/6)));
 function pickSample(m,want){
   // the wanted layer if loaded, else the nearest loaded one; then the nearest note
   const have=Object.keys(SAMPLES.layers).map(Number);if(!have.length)return null;
@@ -296,31 +319,26 @@ function pickSample(m,want){
   let best=null;for(const s of SAMPLES.layers[layer])if(!best||Math.abs(s.m-m)<Math.abs(best.m-m))best=s;
   return best&&Math.abs(best.m-m)<=2?{smp:best,layer}:null;
 }
-function loadSamples(){
-  if(SAMPLES.state==='loading'||SAMPLES.state==='ready')return;
-  SAMPLES.state='loading';soundLabel();
-  // decode at 32 kHz to keep memory down: the source audio holds nothing above that
-  const dec=new OfflineAudioContext(2,32000,32000);
-  const order=[2,3,4,1,5,6];
-  const next=()=>{
-    const L=order[SAMPLES.done];
-    if(L==null){SAMPLES.state='ready';soundLabel();return}
-    const sc=document.createElement('script');sc.src=`samples/c5-layer${L}.js`;
-    sc.onerror=()=>{sc.remove();SAMPLES.state='failed';soundLabel()};
-    sc.onload=async()=>{
-      try{
-        const raw=window.C5_LAYERS[L];delete window.C5_LAYERS[L];
-        SAMPLES.layers[L]=await Promise.all(Object.entries(raw).map(async([m,[b64,ls,le,decay]])=>{
-          const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-          return {m:+m,buf:await dec.decodeAudioData(u.buffer),ls,le,decay};
-        }));
-        SAMPLES.done++;soundLabel();next();
-      }catch{SAMPLES.state='failed';soundLabel()}
-      sc.remove();
-    };
-    document.head.appendChild(sc);
+function loadSamples(){SAMPLES.bad.clear();loadLayers(layerFor(S.vel),...(midiIn?[2,3,4,1,5,6]:[]));soundLabel()}
+function loadLayers(...want){
+  const {layers,todo,bad}=SAMPLES;
+  for(const L of want)if(!layers[L]&&!bad.has(L)&&!todo.includes(L))todo.push(L);
+  if(S.inst!=='salamander')todo.length=0; // another sound was chosen meanwhile
+  if(SAMPLES.busy||!todo.length)return;
+  const L=todo[0],sc=document.createElement('script');SAMPLES.busy=true;
+  const done=ok=>{sc.remove();if(!ok)bad.add(L);todo.shift();SAMPLES.busy=false;soundLabel();loadLayers()};
+  sc.src=`samples/c5-layer${L}.js`;sc.onerror=()=>done(false);
+  sc.onload=async()=>{
+    try{
+      const raw=window.C5_LAYERS[L];delete window.C5_LAYERS[L];
+      // decode at 32 kHz to keep memory down: the source audio holds nothing above that
+      const dec=new OfflineAudioContext(2,32000,32000);
+      layers[L]=await Promise.all(Object.entries(raw).map(async([m,[b64,ls,le,decay]])=>
+        ({m:+m,buf:await dec.decodeAudioData(Uint8Array.fromBase64(b64).buffer),ls,le,decay})));
+      done(true);
+    }catch{done(false)}
   };
-  next();
+  document.head.appendChild(sc);
 }
 
 const voices=new Map();
@@ -330,7 +348,8 @@ function startVoice(m,vel){
   const v={m,t0:t,src:[],out:ac.createGain()};
   v.out.connect(bus);
   INST[S.inst](v,hz(m),vel/127,t);
-  if(v.end!==Infinity)v.src.forEach(s=>s.stop(v.end));
+  for(const s of v.src){const end=Math.min(v.end,s.end||Infinity);if(end<Infinity)s.stop(end)}
+  // the first source is always one that lasts to the end
   v.src[0].onended=()=>{v.out.disconnect();if(voices.get(m)===v)voices.delete(m)};
   voices.set(m,v);
   while(voices.size>48){const [k,o]=voices.entries().next().value;voices.delete(k);stopVoice(o,t,0.04)}
@@ -340,7 +359,7 @@ function stopVoice(v,t,rel){
   t=Math.max(t,v.t0+0.002);const g=v.out.gain;
   if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);else{g.cancelScheduledValues(t);g.setValueAtTime(g.value,t)}
   g.setTargetAtTime(0,t,rel);
-  v.src.forEach(s=>{try{s.stop(t+rel*8+0.05)}catch{}});
+  v.src.forEach(s=>{try{s.stop(Math.min(t+rel*8+0.05,s.end||Infinity))}catch{}});
 }
 function releaseVoice(m){const v=voices.get(m);if(!v||v.rel===Infinity)return;stopVoice(v,ac.currentTime,v.rel)}
 function allOff(){if(!ac)return;for(const v of voices.values())stopVoice(v,ac.currentTime,0.05);voices.clear()}
@@ -501,6 +520,7 @@ function setOct(o){S.oct=clamp(o,1,7);save();labels();scrollToMapped()}
 
 /* ---------- MIDI input ---------- */
 const midiPedal=new Set();
+let midiIn=false; // is a MIDI keyboard connected?
 function onMidi(e,id){
   const [s,d1,d2]=e.data,c=s&0xF0,src='midi:'+id;
   if(c===0x90&&d2>0){audio();press(d1,d2,src)}
@@ -515,6 +535,7 @@ function midiGone(id){
 }
 if(navigator.requestMIDIAccess)navigator.requestMIDIAccess().then(acc=>{
   const hook=()=>{const ins=[...acc.inputs.values()];ins.forEach(i=>{i.onmidimessage=e=>onMidi(e,i.id)});
+    midiIn=ins.length>0;if(midiIn&&S.inst==='salamander')loadSamples();
     $('sMidi').textContent=ins.length?ins.map(i=>i.name).join(', '):'none';$('sMidi').title=$('sMidi').textContent};
   hook();acc.onstatechange=e=>{const p=e?.port;if(p?.type==='input'&&p.state==='disconnected')midiGone(p.id);hook()};
 }).catch(()=>{$('sMidi').textContent='unavailable'});
@@ -524,8 +545,8 @@ else $('sMidi').textContent='unavailable';
 let met=null;
 function toggleMet(){
   if(met){clearInterval(met.id);met=null;$('met').setAttribute('aria-pressed',false);return}
-  audio();met={next:ac.currentTime+0.06,beat:0};met.id=setInterval(tickMet,25);tickMet();
-  $('met').setAttribute('aria-pressed',true);grid();
+  audio();met={from:ac.currentTime,next:ac.currentTime+0.06,beat:0};met.id=setInterval(tickMet,25);tickMet();
+  $('met').setAttribute('aria-pressed',true);
 }
 function tickMet(){
   if(met.next<ac.currentTime)met.next=ac.currentTime+0.03;
@@ -537,6 +558,7 @@ function tickMet(){
     o.connect(g);g.connect(out);o.start(t);o.stop(t+0.06);
     met.next+=60/S.bpm*(S.beats===6?0.5:1);met.beat++;
   }
+  grid();
 }
 
 /* ---------- recorder ---------- */
@@ -547,11 +569,11 @@ function saveTakes(){
 }
 function rec(ty,m,v){if(recording)recording.ev.push([Math.round(performance.now()-recording.t0),ty,m,Math.round(v)|0])}
 function grid(){
-  // where the metronome's bar lines fall in a recording (when you hear the click), so its MIDI file can line up with them
-  if(!recording||recording.at!=null||!met||met.bar==null)return;
-  const o=ac.getOutputTimestamp?.(),heard=o?.performanceTime>0?o.performanceTime+(met.bar-o.contextTime)*1000
-    :performance.now()+(met.bar-ac.currentTime+(ac.outputLatency||ac.baseLatency||0))*1000;
-  Object.assign(recording,{bpm:S.bpm,sig:S.beats,at:heard-recording.t0});
+  // where the metronome's bar lines fall in a recording (when you hear the click), so its MIDI file can line up with them.
+  // Wait until the click has run for half a second: the timing can still shift while the Mac's sound output starts up.
+  if(!recording||recording.at!=null||!met||ac.currentTime<met.from+0.5)return;
+  const o=ac.getOutputTimestamp();
+  Object.assign(recording,{bpm:S.bpm,sig:S.beats,at:o.performanceTime+(met.bar-o.contextTime)*1000-recording.t0});
 }
 function fillTakes(sel){
   const ts=$('takes');ts.length=0;
@@ -640,13 +662,13 @@ function apply(){
   soundLabel();
 }
 function soundLabel(){
-  const sam=S.inst==='salamander',st=SAMPLES.state;
-  $('sSound').textContent=SOUND[S.inst]+(!sam?'':st==='loading'?` (loading ${SAMPLES.done}/6…)`:st==='failed'?' (couldn’t load all samples)':'');
+  const sam=S.inst==='salamander';
+  $('sSound').textContent=SOUND[S.inst]+(!sam?'':SAMPLES.bad.size?' (couldn’t load all samples)':Object.keys(SAMPLES.layers).length?'':' (loading…)');
   $('credit').hidden=!sam;
 }
 $('inst').onchange=e=>{S.inst=e.target.value;if(S.inst==='salamander')loadSamples();soundLabel();save();e.target.blur()};
 $('vol').oninput=e=>{S.vol=+e.target.value;if(out)out.gain.setTargetAtTime(S.vol,ac.currentTime,0.02);save()};
-$('rev').oninput=e=>{S.rev=+e.target.value;if(wet)wet.gain.setTargetAtTime(S.rev*0.9,ac.currentTime,0.02);save()};
+$('rev').oninput=e=>{S.rev=+e.target.value;if(ac){wet.gain.setTargetAtTime(S.rev*0.9,ac.currentTime,0.02);reverb()}save()};
 $('vel').oninput=e=>{S.vel=+e.target.value;save()};
 $('range').onchange=e=>{S.range=+e.target.value;save();build();scrollToMapped();e.target.blur()};
 $('labels').onchange=e=>{S.labels=e.target.value;save();labels();e.target.blur()};
@@ -658,7 +680,8 @@ $('octDn').onclick=()=>setOct(S.oct-1);$('octUp').onclick=()=>setOct(S.oct+1);
 $('sus').onclick=()=>{audio();sus.latch=!sus.latch;syncSus()};
 $('met').onclick=toggleMet;$('rec').onclick=toggleRec;$('play').onclick=togglePlay;
 document.addEventListener('pointerup',e=>{if(e.target.type==='range')e.target.blur()});
-document.addEventListener('pointerdown',()=>{if(ac&&ac.state!=='running')ac.resume().catch(()=>{})},true);
+// if the audio engine is resting, start it as you come back, before the first note
+document.addEventListener('pointerdown',wake,true);addEventListener('pointermove',wake,{passive:true});addEventListener('focus',wake);
 
 /* menu commands from the Mac app shell */
 window.pianoApp?.onCommand?.(cmd=>({record:toggleRec,play:togglePlay,metronome:toggleMet,panic,octUp:()=>setOct(S.oct+1),octDown:()=>setOct(S.oct-1),sustain:()=>{sus.latch=!sus.latch;syncSus()}})[cmd]?.());
@@ -699,6 +722,8 @@ const readLayout=()=>navigator.keyboard?.getLayoutMap?.().then(map=>{
   [...LOW,...UP].forEach(c=>{const ch=map.get(c);if(ch&&ch.length===1)CHAR[CODE[c]]=ch.toUpperCase()});labels();
 }).catch(()=>{});
 readLayout();addEventListener('focus',readLayout);
+// in the app, get the audio engine going before the first note, so it doesn't sound late (a browser only allows it after a click)
+if(window.pianoApp)requestIdleCallback(audio,{timeout:1000});
 }
 </script>
 </body>

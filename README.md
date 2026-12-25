@@ -62,7 +62,7 @@ npm start
 npm run build:mac
 ```
 
-`npm start` runs it in development; `npm run build:mac` writes `Piano.app` for both chip types into `dist/`. You can also open `index.html` directly in Chrome or Edge to play in a browser.
+`npm start` runs it in development; `npm run build:mac` writes `Piano.app` for both chip types into `dist/`. You can also open `index.html` directly in an up-to-date Chrome or Edge to play in a browser.
 
 ## Credits
 
